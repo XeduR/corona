@@ -257,18 +257,18 @@ static NSString *kDeveloperIDIdentityTag = @"Developer ID ";
 			// fAnalytics->Log("bad-osx-sdk", "incomplete");
 		}
 
-		NSString *msg = [NSString stringWithFormat:@"%@\n\nXcode is required by Corona and needs to be installed to build macOS applications.\n\nPress the \"%@\" button to go to the App Store and get Xcode.  When it is installed, build for macOS again.\n", detailMsg, installBtn];
+		NSString *msg = [NSString stringWithFormat:@"%@\n\nXcode is required by Solar2D and needs to be installed to build macOS applications.\n\nPress the \"%@\" button to go to the App Store and get Xcode.  When it is installed, build for macOS again.\n", detailMsg, installBtn];
 
 		[alert setAlertStyle:NSWarningAlertStyle];
 		[alert setMessageText:@"Xcode Required"];
-		[alert setHelpAnchor:@"https://coronalabs.com/links/simulator/xcode-required"];
+		[alert setHelpAnchor:@"https://docs.coronalabs.com/guide/distribution/macOSBuild/index.html"];
 		[alert setShowsHelp:YES];
 		[alert setDelegate:self];
 		[alert setInformativeText:msg];
 		[alert addButtonWithTitle:installBtn];
 		[alert addButtonWithTitle:@"Cancel Build"];
 
-		NSLog( @"Corona Simulator: %@", msg );
+		NSLog( @"Solar2D Simulator: %@", msg );
 
 		NSInteger alertResult = [alert runModal];
 
@@ -476,7 +476,7 @@ static NSString *kDeveloperIDIdentityTag = @"Developer ID ";
 	{
 		[self logEvent:@"build-succeeded"];
 
-		[appDelegate notifyWithTitle:@"Corona Simulator"
+		[appDelegate notifyWithTitle:@"Solar2D Simulator"
 						 description:[NSString stringWithFormat:@"macOS build of \"%@\" complete", self.appName]
 							iconData:nil];
 
@@ -529,7 +529,7 @@ static NSString *kDeveloperIDIdentityTag = @"Developer ID ";
         NSError* error = nil;
         NSString *msg = nil;
 
-		[appDelegate notifyWithTitle:@"Corona Simulator"
+		[appDelegate notifyWithTitle:@"Solar2D Simulator"
 						 description:[NSString stringWithFormat:@"Error building \"%@\" for macOS", self.appName]
 							iconData:nil];
 

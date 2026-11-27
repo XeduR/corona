@@ -6,7 +6,7 @@
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup>
-    <TargetName>Corona Simulator</TargetName>
+    <TargetName>Solar2D Simulator</TargetName>
     <OutDir>$(SolutionDir)Bin\Corona\</OutDir>
     <TargetExt>.exe</TargetExt>
   </PropertyGroup>
@@ -61,8 +61,8 @@ copy "..\..\..\external\apache-ant-1.8.1\APACHE LICENSE" "$(OutDir)" /Y
 copy "..\..\..\external\apache-ant-1.8.1\APACHE NOTICE" "$(OutDir)" /Y
 copy "..\..\..\external\apache-ant-1.8.1\lib\ant.jar" "$(OutDir)Resources" /Y
 copy "..\..\..\external\apache-ant-1.8.1\lib\ant-launcher.jar" "$(OutDir)Resources" /Y
-copy "..\..\..\sdk\dmg\Corona_License.rtf" "$(OutDir)" /Y
-copy "..\..\..\sdk\dmg\Corona3rdPartyLicenses.txt" "$(OutDir)" /Y
+copy "..\..\..\sdk\dmg\Solar2D_License.rtf" "$(OutDir)" /Y
+copy "..\..\..\sdk\dmg\Solar2D3rdPartyLicenses.txt" "$(OutDir)" /Y
 </Command>
     </PostBuildEvent>
     <Link>

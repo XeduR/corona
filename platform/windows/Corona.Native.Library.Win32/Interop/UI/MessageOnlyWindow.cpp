@@ -117,7 +117,7 @@ MessageOnlyWindow::MessageOnlyWindow(const wchar_t* className)
 	}
 	if (!atom)
 	{
-		throw std::runtime_error("Failed to register Corona's 'MessageOnlyWindow' class.");
+		throw std::runtime_error("Failed to register Solar2D's 'MessageOnlyWindow' class.");
 	}
 
 	// Create the message-only window and attach Corona's message receiver to it.

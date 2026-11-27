@@ -113,7 +113,7 @@
 		</if>
 
         <!-- Copy 3rd party license file to the "res/raw" directory. -->
-        <copy file="../../../sdk/dmg/Corona3rdPartyLicensesForAndroid.txt"
+        <copy file="../../../sdk/dmg/Solar2D3rdPartyLicensesForAndroid.txt"
               tofile="res/raw/corona_3rd_party_licenses.txt"/>
 	</target>
 

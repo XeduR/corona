@@ -163,7 +163,7 @@ namespace Rtt
 		return nullptr;
 	}
 
-	/// Saves the given bitmap to Window's "My Pictures\Corona Simulator" directory.
+	/// Saves the given bitmap to Window's "My Pictures\Solar2D Simulator" directory.
 	/// @param bitmap The bitmap object to be saved. Cannot be NULL.
 	/// @return Returns TRUE if successfully saved given bitmap to file.
 	///         Returns FALSE if unable to save or was given an invalid bitmap object.
@@ -185,7 +185,7 @@ namespace Rtt
 		// Fetch the app name to be used for the directory path below.
 		if (Interop::ApplicationServices::IsCoronaSdkApp())
 		{
-			appName.SetUTF16(L"Corona Simulator");
+			appName.SetUTF16(L"Solar2D Simulator");
 		}
 		else
 		{
@@ -1981,7 +1981,7 @@ namespace Rtt
 		}
 		else if (Rtt_StringCompare(key, "bundleID") == 0)
 		{
-			lua_pushstring(L, "com.coronalabs.NewApp");
+			lua_pushstring(L, "com.solar2d.NewApp");
 			pushedValues = 1;
 		}
 		else if (Rtt_StringCompare(key, "isoCountryCode") == 0)

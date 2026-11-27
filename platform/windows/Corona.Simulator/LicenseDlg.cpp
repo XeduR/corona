@@ -48,7 +48,7 @@ BOOL CLicenseDlg::OnInitDialog()
 	{
 		CString fileName;
 		fileName = ((CSimulatorApp*)::AfxGetApp())->GetApplicationDir();
-		fileName += _T("\\Corona_License.rtf");
+		fileName += _T("\\Solar2D_License.rtf");
 		CFile file(fileName, CFile::modeRead);
 		EDITSTREAM editStreamInfo;
 		editStreamInfo.dwCookie = (DWORD_PTR)&file;

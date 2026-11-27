@@ -261,7 +261,7 @@ SimulatorRuntimeEnvironment::CreationResult SimulatorRuntimeEnvironment::CreateU
 	if (!environmentPointer)
 	{
 		// The constructor threw an exception.
-		return CreationResult::FailedWith(L"Failed to create the Corona runtime environment.");
+		return CreationResult::FailedWith(L"Failed to create the Solar2D runtime environment.");
 	}
 
 	// Load and run a Corona project, if enabled.

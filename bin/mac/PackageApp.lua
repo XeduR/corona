@@ -6,7 +6,7 @@ function modifyPlist( options )
 print( "modifying plist: " .. appBundleFile .. " using name: " .. baseName )
 	os.execute( "defaults write "..appBundleFile.."/Contents/Info CFBundleExecutable "..options.bundlename )
 	os.execute( "defaults write "..appBundleFile.."/Contents/Info CFBundleIdentifier "..options.appid )
-	os.execute( "defaults write "..appBundleFile.."/Contents/Info CFBundleName ".. "\"Corona Simulator\"" )
+	os.execute( "defaults write "..appBundleFile.."/Contents/Info CFBundleName ".. "\"Solar2D Simulator\"" )
 --	os.execute( "defaults write "..appBundleFile.."/Contents/Info CFBundleIconFile "..options.bundlename..".icns" )
 end
 

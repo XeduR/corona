@@ -38,15 +38,15 @@ ApplicationServices::ApplicationServices()
 bool ApplicationServices::IsCoronaSdkApp()
 {
 #ifdef Rtt_AUTHORING_SIMULATOR
-	// This is the Corona Simulator. Always return true.
+	// This is the Solar2D Simulator. Always return true.
 	return true;
 #else
-	// Check if this Win32 app template is the Corona Shell.
+	// Check if this Win32 app template is the Solar2D Shell.
 	auto companyName = GetCompanyName();
-	if (wcsstr(companyName, L"Corona Labs") >= 0)
+	if (wcsstr(companyName, L"Solar2D") >= 0)
 	{
 		auto exeFileName = GetExeFileNameWithoutExtension();
-		if (!_wcsicmp(exeFileName, L"corona.shell") || !_wcsicmp(exeFileName, L"corona simulator"))
+		if (!_wcsicmp(exeFileName, L"solar2d.shell") || !_wcsicmp(exeFileName, L"solar2d simulator"))
 		{
 			return true;
 		}

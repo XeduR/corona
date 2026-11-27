@@ -115,7 +115,7 @@ static size_t ConsoleRepeatLimit = 50;
 	[clearMenuItem setEnabled:YES];
 	[textViewMenu insertItem:clearMenuItem atIndex:0];
 
-	NSMenuItem *sendMenuItem = [[NSMenuItem alloc] initWithTitle:@"Send Log to Corona Labs Support" action:@selector(sendLogViaEmail:) keyEquivalent:@""];
+	NSMenuItem *sendMenuItem = [[NSMenuItem alloc] initWithTitle:@"Send Log to Solar2D Support" action:@selector(sendLogViaEmail:) keyEquivalent:@""];
 	[sendMenuItem setTarget:self];
 	[sendMenuItem setEnabled:YES];
 	// Only show this item if Shift and Alt are held down
@@ -612,8 +612,8 @@ static size_t ConsoleRepeatLimit = 50;
 	NSString *configLuaFile = [projectPath stringByAppendingPathComponent:@"config.lua"];
 	NSString *buildSettingsFile = [projectPath stringByAppendingPathComponent:@"build.settings"];
 
-	__block NSString *tmpLogFile = @"/tmp/CoronaSDK-console.log";
-	__block NSString *systemProfileFile = @"/tmp/CoronaSDK-systemprofile.spx";
+	__block NSString *tmpLogFile = @"/tmp/Solar2D-console.log";
+	__block NSString *systemProfileFile = @"/tmp/Solar2D-systemprofile.spx";
 
 	void (^gatherInfoBlock)() = ^()
 	{
@@ -633,8 +633,8 @@ static size_t ConsoleRepeatLimit = 50;
 	[NSApp discardEventsMatchingMask:NSAnyEventMask beforeEvent:nil];
 	
 	// NSString *helpURL = @"https://coronalabs.com/links/simulator/xcode-required";
-	NSString *title = @"Submit Console Log to Corona Labs Support";
-	NSString *msg = @"You can opt to send the log and associated information (system profile and the current app's config.lua and build.settings) using Mail.app or just create a ZIP file you can send to Corona Labs using your preferred method.";
+	NSString *title = @"Submit Console Log to Solar2D Support";
+	NSString *msg = @"You can opt to send the log and associated information (system profile and the current app's config.lua and build.settings) using Mail.app or just create a ZIP file you can send to Solar2D Support using your preferred method.";
 	NSAlert *alert = [[NSAlert alloc] init];
 
 	[alert setAlertStyle:NSWarningAlertStyle];
@@ -658,9 +658,9 @@ static size_t ConsoleRepeatLimit = 50;
 	if (alertResult == NSAlertFirstButtonReturn)
 	{
 		NSString *toAddress = @"support+simulator@coronalabs.com";
-		NSString *subject = @"Corona Simulator Problem Report";
+		NSString *subject = @"Solar2D Simulator Problem Report";
 		NSString *bodyText =
-		@"Sending this email will deliver your current Corona Simulator console log and your system profile information to Corona Labs Support so we can try to assist you with the issue you are seeing.  The more detail you give the more likely it is we'll be able to help.  Remember we can't see what you're seeing so add any screenshots or projects you think will help get you a faster response.  If you don't use Mail.app then copy this message to your regular email client.\n\n"
+		@"Sending this email will deliver your current Solar2D Simulator console log and your system profile information to Solar2D Support so we can try to assist you with the issue you are seeing.  The more detail you give the more likely it is we'll be able to help.  Remember we can't see what you're seeing so add any screenshots or projects you think will help get you a faster response.  If you don't use Mail.app then copy this message to your regular email client.\n\n"
 		@"Describe your issue in one sentence\n\n\n"
 		@"Is the issue reproducible (does it happen every time)?\n\n\n"
 		@"Have you found a way to work around the issue?\n\n\n"
@@ -675,7 +675,7 @@ static size_t ConsoleRepeatLimit = 50;
 									set sender to \"%@\"\n\
 									make new to recipient at end of to recipients with properties {name:\"%@\", address:\"%@\"}\n\
 									tell content\n",
-									subject, bodyText, @"Corona Labs Support", @"Corona Labs Support", toAddress ];
+									subject, bodyText, @"Solar2D Support", @"Solar2D Support", toAddress ];
 
 		// Make sure the version info is in the log even if it's been truncated or cleared
 		// (due to runloop limitations we need to inject the text directly)
@@ -716,7 +716,7 @@ static size_t ConsoleRepeatLimit = 50;
 	}
 	else if (alertResult == NSAlertSecondButtonReturn)
 	{
-		NSString *tmpZipFile = @"/tmp/CoronaSDK-support.zip";
+		NSString *tmpZipFile = @"/tmp/Solar2D-support.zip";
 
 		NSString *zipCmd = [NSString stringWithFormat:@"/usr/bin/zip -rqj '%@' '%@' '%@' '%@' '%@'", tmpZipFile, tmpLogFile, systemProfileFile, configLuaFile, buildSettingsFile];
 
@@ -809,7 +809,7 @@ static size_t ConsoleRepeatLimit = 50;
 {
 	NSString *systemThemesDir = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Themes"];
 	NSArray *paths = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES);
-	NSString *userThemesDir = [[paths objectAtIndex:0] stringByAppendingPathComponent:@"Corona/Simulator/Themes"];
+	NSString *userThemesDir = [[paths objectAtIndex:0] stringByAppendingPathComponent:@"Solar2D/Simulator/Themes"];
 	NSArray *systemThemeFiles = [[NSFileManager defaultManager] contentsOfDirectoryAtURL:[NSURL fileURLWithPath:systemThemesDir isDirectory:YES]
 															  includingPropertiesForKeys:[NSArray arrayWithObject:NSURLNameKey]
 																				 options: NSDirectoryEnumerationSkipsHiddenFiles error:nil];
@@ -841,7 +841,7 @@ static size_t ConsoleRepeatLimit = 50;
 				[themeMenuItem setTarget:self];
 				[themeMenuItem setEnabled:YES];
 
-				if ([themePath contains:@"Corona/Simulator/Themes"])
+				if ([themePath contains:@"Solar2D/Simulator/Themes"])
 				{
 					// Use the full path of user themes
 					[themeMenuItem setRepresentedObject:themePath];

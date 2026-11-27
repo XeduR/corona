@@ -139,7 +139,7 @@
 		002D74AB12FB438A006C7E9B /* Rtt_PlatformExitCallback.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 002D74A912FB438A006C7E9B /* Rtt_PlatformExitCallback.cpp */; };
 		003E585D153CC3C700483125 /* lobjectivec_exceptions.h in Headers */ = {isa = PBXBuildFile; fileRef = 003E585B153CC3C700483125 /* lobjectivec_exceptions.h */; };
 		003E585E153CC3C700483125 /* lobjectivec_exceptions.m in Sources */ = {isa = PBXBuildFile; fileRef = 003E585C153CC3C700483125 /* lobjectivec_exceptions.m */; };
-		004A5F371368DB24003BD9DA /* Corona3rdPartyLicenses.txt in Resources */ = {isa = PBXBuildFile; fileRef = 004A5F361368DB08003BD9DA /* Corona3rdPartyLicenses.txt */; };
+		004A5F371368DB24003BD9DA /* Solar2D3rdPartyLicenses.txt in Resources */ = {isa = PBXBuildFile; fileRef = 004A5F361368DB08003BD9DA /* Solar2D3rdPartyLicenses.txt */; };
 		004ADB3B1468C54400D732FC /* SkinlessSimulatorWindow.mm in Sources */ = {isa = PBXBuildFile; fileRef = 004ADB3A1468C54300D732FC /* SkinlessSimulatorWindow.mm */; };
 		0052EBF412B73ADD006ED5BC /* ALmixer.framework in Copy Frameworks */ = {isa = PBXBuildFile; fileRef = 00B737BA12B707B40057F594 /* ALmixer.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		00537D71154F6DE2008CEF00 /* lfs.c in Sources */ = {isa = PBXBuildFile; fileRef = 00537D67154F6DE2008CEF00 /* lfs.c */; };
@@ -1305,7 +1305,7 @@
 		C2678C1F1B85753800864110 /* AppleAppBuildController.mm in Sources */ = {isa = PBXBuildFile; fileRef = C2678C1E1B85753800864110 /* AppleAppBuildController.mm */; };
 		C26D8DA4195104D7008DE65C /* re.lua in Resources */ = {isa = PBXBuildFile; fileRef = C26D8DA3195104D7008DE65C /* re.lua */; };
 		C26D8DA51951053F008DE65C /* re.lua in Sources */ = {isa = PBXBuildFile; fileRef = C26D8DA3195104D7008DE65C /* re.lua */; };
-		C26DD1141BD9516800EC4F44 /* CoronaConsole.app in Resources */ = {isa = PBXBuildFile; fileRef = C26DD10F1BD9508900EC4F44 /* CoronaConsole.app */; };
+		C26DD1141BD9516800EC4F44 /* Solar2DConsole.app in Resources */ = {isa = PBXBuildFile; fileRef = C26DD10F1BD9508900EC4F44 /* Solar2DConsole.app */; };
 		C26E847F1A5DE1AE008950FB /* ALmixer.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 00B737BA12B707B40057F594 /* ALmixer.framework */; };
 		C26E84801A5DE1AE008950FB /* libBox2D.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 50B013EB17558BCA00B822B8 /* libBox2D.a */; };
 		C26E84821A5DE1AE008950FB /* liblua.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 00B733FB12B6F6BC0057F594 /* liblua.a */; };
@@ -1618,7 +1618,7 @@
 		F50F51B91B700C04006FEF92 /* Rtt_TextureResourceBitmap.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F50F51B61B700C04006FEF92 /* Rtt_TextureResourceBitmap.cpp */; };
 		F50F51BA1B700C04006FEF92 /* Rtt_TextureResourceBitmap.h in Headers */ = {isa = PBXBuildFile; fileRef = F50F51B71B700C04006FEF92 /* Rtt_TextureResourceBitmap.h */; };
 		F50F51BB1B700C04006FEF92 /* Rtt_TextureResourceBitmap.h in Headers */ = {isa = PBXBuildFile; fileRef = F50F51B71B700C04006FEF92 /* Rtt_TextureResourceBitmap.h */; };
-		F52CB79E1DA6C4B600529453 /* Corona Live Server.app in Resources */ = {isa = PBXBuildFile; fileRef = F533257E1D9DD2DF003613F7 /* Corona Live Server.app */; };
+		F52CB79E1DA6C4B600529453 /* Solar2D Live Server.app in Resources */ = {isa = PBXBuildFile; fileRef = F533257E1D9DD2DF003613F7 /* Solar2D Live Server.app */; };
 		F53594B71B6185EA00C8CAAD /* Rtt_TextureResourceCanvas.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F53594B31B6185EA00C8CAAD /* Rtt_TextureResourceCanvas.cpp */; };
 		F53594B81B6185EA00C8CAAD /* Rtt_TextureResourceCanvas.cpp in Sources */ = {isa = PBXBuildFile; fileRef = F53594B31B6185EA00C8CAAD /* Rtt_TextureResourceCanvas.cpp */; };
 		F53594B91B6185EA00C8CAAD /* Rtt_TextureResourceCanvas.h in Headers */ = {isa = PBXBuildFile; fileRef = F53594B41B6185EA00C8CAAD /* Rtt_TextureResourceCanvas.h */; };
@@ -2422,7 +2422,7 @@
 		003A5DA11339A02700A2561A /* libffi.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libffi.dylib; path = usr/lib/libffi.dylib; sourceTree = SDKROOT; };
 		003E585B153CC3C700483125 /* lobjectivec_exceptions.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = lobjectivec_exceptions.h; sourceTree = "<group>"; };
 		003E585C153CC3C700483125 /* lobjectivec_exceptions.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = lobjectivec_exceptions.m; sourceTree = "<group>"; };
-		004A5F361368DB08003BD9DA /* Corona3rdPartyLicenses.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = Corona3rdPartyLicenses.txt; path = ../../sdk/dmg/Corona3rdPartyLicenses.txt; sourceTree = "<group>"; };
+		004A5F361368DB08003BD9DA /* Solar2D3rdPartyLicenses.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = Solar2D3rdPartyLicenses.txt; path = ../../sdk/dmg/Solar2D3rdPartyLicenses.txt; sourceTree = "<group>"; };
 		004ADB391468C54300D732FC /* SkinlessSimulatorWindow.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = SkinlessSimulatorWindow.h; sourceTree = "<group>"; };
 		004ADB3A1468C54300D732FC /* SkinlessSimulatorWindow.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; path = SkinlessSimulatorWindow.mm; sourceTree = "<group>"; };
 		00537D4F154F6DE2008CEF00 /* config */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = config; sourceTree = "<group>"; };
@@ -2948,7 +2948,7 @@
 		50E7D4DF198090430005948F /* b2Rope.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = b2Rope.cpp; sourceTree = "<group>"; };
 		50E7D4E0198090430005948F /* b2Rope.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = b2Rope.h; sourceTree = "<group>"; };
 		50FB088917B1E1CE005ED7B7 /* kernel_filter_scatter_gl.lua */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; name = kernel_filter_scatter_gl.lua; path = Display/Shader/kernel_filter_scatter_gl.lua; sourceTree = "<group>"; };
-		8D1107320486CEB800E47090 /* Corona Simulator.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Corona Simulator.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		8D1107320486CEB800E47090 /* Solar2D Simulator.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Solar2D Simulator.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A40A90621BD99B0D001D2038 /* English */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = English; path = English.lproj/TVOSAppBuild.xib; sourceTree = "<group>"; };
 		A40A906C1BD99B23001D2038 /* TVOSAppBuildController.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = TVOSAppBuildController.h; sourceTree = "<group>"; };
 		A40A906D1BD99B23001D2038 /* TVOSAppBuildController.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; path = TVOSAppBuildController.mm; sourceTree = "<group>"; };
@@ -3695,7 +3695,7 @@
 		004A5F351368DAEE003BD9DA /* Licenses */ = {
 			isa = PBXGroup;
 			children = (
-				004A5F361368DB08003BD9DA /* Corona3rdPartyLicenses.txt */,
+				004A5F361368DB08003BD9DA /* Solar2D3rdPartyLicenses.txt */,
 			);
 			name = Licenses;
 			sourceTree = "<group>";
@@ -4478,7 +4478,7 @@
 		19C28FACFE9D520D11CA2CBB /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				8D1107320486CEB800E47090 /* Corona Simulator.app */,
+				8D1107320486CEB800E47090 /* Solar2D Simulator.app */,
 				00B733F312B6F6740057F594 /* librtt.a */,
 				00B733FB12B6F6BC0057F594 /* liblua.a */,
 				00B737BA12B707B40057F594 /* ALmixer.framework */,
@@ -5316,7 +5316,7 @@
 		C26DD10B1BD9508800EC4F44 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				C26DD10F1BD9508900EC4F44 /* CoronaConsole.app */,
+				C26DD10F1BD9508900EC4F44 /* Solar2DConsole.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -5444,7 +5444,7 @@
 		F533257A1D9DD2DE003613F7 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				F533257E1D9DD2DF003613F7 /* Corona Live Server.app */,
+				F533257E1D9DD2DF003613F7 /* Solar2D Live Server.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -6210,7 +6210,7 @@
 			name = rttplayer;
 			productInstallPath = "$(HOME)/Applications";
 			productName = ratatouille;
-			productReference = 8D1107320486CEB800E47090 /* Corona Simulator.app */;
+			productReference = 8D1107320486CEB800E47090 /* Solar2D Simulator.app */;
 			productType = "com.apple.product-type.application";
 		};
 		A48B827C16D59A4000CA01A1 /* CoronaResources */ = {
@@ -6497,10 +6497,10 @@
 			remoteRef = C24217291CCAD44800D8E4BE /* PBXContainerItemProxy */;
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
-		C26DD10F1BD9508900EC4F44 /* CoronaConsole.app */ = {
+		C26DD10F1BD9508900EC4F44 /* Solar2DConsole.app */ = {
 			isa = PBXReferenceProxy;
 			fileType = wrapper.application;
-			path = CoronaConsole.app;
+			path = Solar2DConsole.app;
 			remoteRef = C26DD10E1BD9508900EC4F44 /* PBXContainerItemProxy */;
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
@@ -6518,10 +6518,10 @@
 			remoteRef = C2EF85051B336B6300731A45 /* PBXContainerItemProxy */;
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
-		F533257E1D9DD2DF003613F7 /* Corona Live Server.app */ = {
+		F533257E1D9DD2DF003613F7 /* Solar2D Live Server.app */ = {
 			isa = PBXReferenceProxy;
 			fileType = wrapper.application;
-			path = "Corona Live Server.app";
+			path = "Solar2D Live Server.app";
 			remoteRef = F533257D1D9DD2DF003613F7 /* PBXContainerItemProxy */;
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
@@ -6546,9 +6546,9 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				F52CB79E1DA6C4B600529453 /* Corona Live Server.app in Resources */,
+				F52CB79E1DA6C4B600529453 /* Solar2D Live Server.app in Resources */,
 				C21995AE1C18A29B00E88FD0 /* ios-syslog-helper in Resources */,
-				C26DD1141BD9516800EC4F44 /* CoronaConsole.app in Resources */,
+				C26DD1141BD9516800EC4F44 /* Solar2DConsole.app in Resources */,
 				C231262F1B8FC1B20061A232 /* android_sendapp.sh in Resources */,
 				C222F50E19DB22F6008ABD87 /* xcodesim_sendapp.sh in Resources */,
 				C2678C1B1B7EE9E900864110 /* IOSAppPackageSheet.xib in Resources */,
@@ -6560,7 +6560,7 @@
 				C23D8DC51954EDA300D6555E /* widget_theme_android_holo_light.png in Resources */,
 				C2C756D518CE49CF0018900A /* widget_theme_ios.png in Resources */,
 				A4DF586A1BE44A3000B17862 /* codesign-framework.sh in Resources */,
-				004A5F371368DB24003BD9DA /* Corona3rdPartyLicenses.txt in Resources */,
+				004A5F371368DB24003BD9DA /* Solar2D3rdPartyLicenses.txt in Resources */,
 				C2C756CB18CE49640018900A /* widget_theme_ios_sheet.lua in Resources */,
 				C24FA4FE18D14E80002039FB /* composer_scene.lua in Resources */,
 				00B73ECE12B730AA0057F594 /* ant-launcher.jar in Resources */,
@@ -6745,7 +6745,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "if [[ $CONFIGURATION == *-template ]]; then\necho \"Skipping creation of agent app in template build\"\nexit 0\nfi\n\nif [[ $CONFIGURATION == \"Debug\" ]]; then\necho \"Skipping codesign of components in Debug build\"\nexit 0\nfi\n\n# Xcode will sign the main app for us via the normal Xcode settings.\n# But we need to sign any additional external tools we bundle with the simulator that aren't already signed.\n\n# sign zipalign\ncodesign -f -s \"Developer ID Application: Corona Labs Inc\" \"$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/zipalign\"\n\n# sign that annoying Corona Terminal shell script which needs to die\ncodesign -f -s \"Developer ID Application: Corona Labs Inc\" \"$SRCROOT/../../bin/mac/Corona Terminal\"\n\n";
+			shellScript = "if [[ $CONFIGURATION == *-template ]]; then\necho \"Skipping creation of agent app in template build\"\nexit 0\nfi\n\nif [[ $CONFIGURATION == \"Debug\" ]]; then\necho \"Skipping codesign of components in Debug build\"\nexit 0\nfi\n\n# Xcode will sign the main app for us via the normal Xcode settings.\n# But we need to sign any additional external tools we bundle with the simulator that aren't already signed.\n\n# sign zipalign\ncodesign -f -s \"Developer ID Application: Corona Labs Inc\" \"$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/zipalign\"\n\n# sign the Solar2D Terminal helper script\ncodesign -f -s \"Developer ID Application: Corona Labs Inc\" \"$SRCROOT/../../bin/mac/Solar2D Terminal\"\n\n";
 			showEnvVarsInLog = 0;
 		};
 		A4F7A7A91444D6FE0010CDE1 /* Run script (copy Simulator extensions) */ = {
@@ -8578,7 +8578,7 @@
 				);
 				LIBRARY_SEARCH_PATHS_QUOTED_FOR_TARGET_1 = "\"$(SRCROOT)/../../modules/platform/mac/build/Release\"";
 				OTHER_LDFLAGS = "-ObjC";
-				PRODUCT_BUNDLE_IDENTIFIER = com.coronalabs.Corona_Simulator;
+				PRODUCT_BUNDLE_IDENTIFIER = com.solar2d.simulator;
 				PRODUCT_NAME = template;
 				PROVISIONING_PROFILE = "";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -8917,8 +8917,8 @@
 				);
 				LIBRARY_SEARCH_PATHS_QUOTED_FOR_TARGET_1 = "\"$(SRCROOT)/../../modules/platform/mac/build/Release\"";
 				OTHER_LDFLAGS = "-ObjC";
-				PRODUCT_BUNDLE_IDENTIFIER = com.coronalabs.Corona_Simulator;
-				PRODUCT_NAME = "Corona Simulator";
+				PRODUCT_BUNDLE_IDENTIFIER = com.solar2d.simulator;
+				PRODUCT_NAME = "Solar2D Simulator";
 				PROVISIONING_PROFILE = "";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = macosx;
@@ -8978,8 +8978,8 @@
 				);
 				LIBRARY_SEARCH_PATHS_QUOTED_FOR_TARGET_1 = "\"$(SRCROOT)/../../modules/platform/mac/build/Release\"";
 				OTHER_LDFLAGS = "-ObjC";
-				PRODUCT_BUNDLE_IDENTIFIER = com.coronalabs.Corona_Simulator;
-				PRODUCT_NAME = "Corona Simulator";
+				PRODUCT_BUNDLE_IDENTIFIER = com.solar2d.simulator;
+				PRODUCT_NAME = "Solar2D Simulator";
 				PROVISIONING_PROFILE = "";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				SDKROOT = macosx;

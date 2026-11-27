@@ -21,12 +21,12 @@ end
 
 -- get the numeric value of the "debugBuildProcess" preference or 0 if it's not set (note due to a Lua bug
 -- the value is actually the exit code multiplied by 256)
-local debugBuildProcess = os.execute("exit $(defaults read com.coronalabs.Corona_Simulator debugBuildProcess 2>/dev/null || echo 0)") / 256
+local debugBuildProcess = os.execute("exit $(defaults read com.solar2d.simulator debugBuildProcess 2>/dev/null || echo 0)") / 256
 
 
 -- Read a value from the user's preferences
 local function getPreference( prefName )
-	return captureCommandOutput("defaults read com.coronalabs.Corona_Simulator "..tostring(prefName))
+	return captureCommandOutput("defaults read com.solar2d.simulator "..tostring(prefName))
 end
 
 -- Double quote a string escaping backslashes and any double quotes
@@ -970,7 +970,7 @@ function OSXPackageForAppStore( params )
 	local appBundleFile = makepath(dstDir, dstFile) .. ".app"
 
 	if not appSigningIdentity or not installerSigningIdentity then
-		return "ERROR: building an App Store package requires valid app and installer signing identities (if you've made changes to these recently you may need to restart the Corona Simulator to pick them up)"
+		return "ERROR: building an App Store package requires valid app and installer signing identities (if you've made changes to these recently you may need to restart the Solar2D Simulator to pick them up)"
 	end
 
 	-- We get the {app|installer}SigningIdentity as a cert fingerprint but we also need the plaintext name

@@ -1,0 +1,1 @@
+../../platform/mac/build/Release/Solar2D Simulator.app

@@ -1,1 +1,0 @@
-../../platform/mac/build/Release/Corona Simulator.app

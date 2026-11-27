@@ -10,7 +10,7 @@
 #import "AppDelegate.h"
 #import "CoronaLiveServerApple.h"
 
-NSString* const CoronaLiveErrorDomain = @"Corona Live";
+NSString* const CoronaLiveErrorDomain = @"Solar2D Live";
 
 @interface ServerListEntry : NSObject
 
@@ -85,7 +85,7 @@ static NSString __strong * LIVE_BUILD_CONFIG_NAME = @".CoronaLiveBuild";
 														 code:1
 													 userInfo:@{NSLocalizedDescriptionKey: @"Project is not set up",
 																NSLocalizedFailureReasonErrorKey: @"Project is not set up for Live Build",
-																NSLocalizedRecoverySuggestionErrorKey: @"Selected project is not set up for the Live Build. Build it with Corona Live Build option enabled and try again."}]] runModal];
+																NSLocalizedRecoverySuggestionErrorKey: @"Selected project is not set up for the Live Build. Build it with the Live Build option enabled and try again."}]] runModal];
 		}
 		return res;
 	}

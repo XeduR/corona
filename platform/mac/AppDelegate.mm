@@ -189,7 +189,7 @@ static void SigPIPEHandler(int signal)
 {
 	Rtt_VLogException_UseStdout = false;
 
-	// If we get a SIGPIPE that means the CoronaConsole process has gone AWOL and we'll
+	// If we get a SIGPIPE that means the Solar2DConsole process has gone AWOL and we'll
 	// hang if we continue writing to it so we reopen stdout and stderr so the Simulator keeps
 	// running (what actually seems to happen is output gets directed to the system console)
 	close(1);
@@ -197,7 +197,7 @@ static void SigPIPEHandler(int signal)
 	close(2);
 	open("/dev/tty", O_WRONLY);
 
-	NSLog(@"CoronaConsole seems to have vanished ... switching to syslog");
+	NSLog(@"Solar2DConsole seems to have vanished ... switching to syslog");
 }
 
 // -----------------------------------------------------------------------------
@@ -208,7 +208,7 @@ static void SigPIPEHandler(int signal)
 //
 // Some of these are set from the command line. For example:
 //
-//     defaults write com.coronalabs.Corona_Simulator enableExtensions -bool YES
+//     defaults write com.solar2d.simulator enableExtensions -bool YES
 //
 static NSString* kDoNotAutoCloseWelcomeWindowOnSimulatorLaunch = @"doNotAutoCloseWelcomeWindowOnSimulatorLaunch";
 static NSString* kRelaunchSimulatorOptionForResourceChangeNotification = @"relaunchSimulatorOptionForResourceChangeNotification";
@@ -699,7 +699,7 @@ Rtt_EXPORT const luaL_Reg* Rtt_GetCustomModulesList()
     
     // Find the application support directory and the user's Skins directory within it
     NSArray *paths = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES);
-    NSString *userSkinsDir = [[paths objectAtIndex:0] stringByAppendingPathComponent:@"Corona/Simulator/Skins"];
+    NSString *userSkinsDir = [[paths objectAtIndex:0] stringByAppendingPathComponent:@"Solar2D/Simulator/Skins"];
     // The builtin Skins directory is in the Resource directory in the bundle
     NSString *builtinSkinsDir = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Skins"];
     NSFileManager *localFileManager = [NSFileManager defaultManager];
@@ -801,7 +801,7 @@ Rtt_EXPORT const luaL_Reg* Rtt_GetCustomModulesList()
         struct sigaction termAction = { 0 };
 		termAction.sa_handler = SigTERMHandler;
 		sigaction(SIGTERM, &termAction, NULL);
-		// We get SIGPIPE if the CoronaConsole subprocess goes away
+		// We get SIGPIPE if the Solar2DConsole subprocess goes away
 		struct sigaction pipeAction = { 0 };
 		pipeAction.sa_handler = SigPIPEHandler;
 		sigaction(SIGPIPE, &pipeAction, NULL);
@@ -838,7 +838,7 @@ Rtt_EXPORT const luaL_Reg* Rtt_GetCustomModulesList()
                                             persistentDomainForName:@"com.anscamobile.Corona_Simulator.LSSharedFileList"];
             if ( oldRecentFiles )
             {
-                [[NSUserDefaults standardUserDefaults] setPersistentDomain:oldRecentFiles forName:@"com.coronalabs.Corona_Simulator.LSSharedFileList"];
+                [[NSUserDefaults standardUserDefaults] setPersistentDomain:oldRecentFiles forName:@"com.solar2d.simulator.LSSharedFileList"];
                 
                 [[NSUserDefaults standardUserDefaults] synchronize];
             }
@@ -992,19 +992,19 @@ Rtt_EXPORT const luaL_Reg* Rtt_GetCustomModulesList()
     if (([[NSUserDefaults standardUserDefaults] stringForKey:@"no-console"] == nil || ! [[NSUserDefaults standardUserDefaults] boolForKey:@"no-console"])
         && ! [[NSUserDefaults standardUserDefaults] boolForKey:@"debug"])
     {
-		// Start the CoronaConsole task and attach out stdout to its stdin
+		// Start the Solar2DConsole task and attach out stdout to its stdin
 
 		consoleTask = [[NSTask alloc] init];
 
 		// If we don't nil out consoleTask here, any attempt to access its attributes will crash after
-		// the CoronaConsole has exited/crashed
+		// the Solar2DConsole has exited/crashed
 		consoleTask.terminationHandler =  ^(NSTask *aTask){
 			consoleTask = nil;
 			Rtt_VLogException_UseStdout = false;
-			NSLog(@"CoronaConsole terminated");
+			NSLog(@"Solar2DConsole terminated");
 		};
 
-		[consoleTask setLaunchPath:[[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"CoronaConsole.app/Contents/MacOS/CoronaConsole"]];
+		[consoleTask setLaunchPath:[[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Solar2DConsole.app/Contents/MacOS/Solar2DConsole"]];
 
 		NSPipe *stdoutPipe = [[NSPipe pipe] retain];
 
@@ -1087,7 +1087,7 @@ Rtt_EXPORT const luaL_Reg* Rtt_GetCustomModulesList()
 // loadExtensionMenu
 //
 // Look in an Extensions folder in the .app bundle (a sibling of Resources) and
-// in "~/Library/Application Support/Corona/Simulator/Extensions" for extensions to load.
+// in "~/Library/Application Support/Solar2D/Simulator/Extensions" for extensions to load.
 // The window dimensions and title for each are loaded and saved so they can be used when
 // an extension is instantiated.  Any extensions that were running last time the Simulator
 // was exited are reloaded.
@@ -1096,7 +1096,7 @@ Rtt_EXPORT const luaL_Reg* Rtt_GetCustomModulesList()
 {
     // Find the application support directory
     NSArray *paths = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES);
-    NSString *publicExtDirectory = [[paths objectAtIndex:0] stringByAppendingPathComponent:@"Corona/Simulator/Extensions"];
+    NSString *publicExtDirectory = [[paths objectAtIndex:0] stringByAppendingPathComponent:@"Solar2D/Simulator/Extensions"];
     NSArray *publicSimExtensions = [[NSFileManager defaultManager] contentsOfDirectoryAtURL:[NSURL fileURLWithPath:publicExtDirectory isDirectory:YES]
                                                                  includingPropertiesForKeys:[NSArray arrayWithObject:NSURLNameKey]
                                                                                     options: NSDirectoryEnumerationSkipsHiddenFiles error:nil];
@@ -1591,7 +1591,7 @@ Rtt_EXPORT const luaL_Reg* Rtt_GetCustomModulesList()
 	applicationIsTerminating = YES;
 
     // This is used by the Simulator Console to know when the session is over
-    NSLog(@"Corona Simulator: Goodbye");
+    NSLog(@"Solar2D Simulator: Goodbye");
 
     if ( fAnalytics )
     {
@@ -1674,7 +1674,7 @@ Rtt_EXPORT const luaL_Reg* Rtt_GetCustomModulesList()
 
 -(IBAction)showHelp:(id)sender
 {
-	fConsolePlatform->OpenURL( "https://coronalabs.com/links/simulator/documentation" );
+	fConsolePlatform->OpenURL( "https://docs.coronalabs.com/" );
 }
 
 -(NSString*)suspendResumeLabel
@@ -2811,7 +2811,7 @@ Rtt_EXPORT const luaL_Reg* Rtt_GetCustomModulesList()
 
 - (IBAction)showLiveServer:(id)sender
 {
-	[[NSWorkspace sharedWorkspace] launchApplication:[[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Corona Live Server.app"]];
+	[[NSWorkspace sharedWorkspace] launchApplication:[[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Solar2D Live Server.app"]];
 }
 	
 -(IBAction)rotateLeft:(id)sender

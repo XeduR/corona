@@ -52,7 +52,7 @@ val nativeDir = if (windows) {
     "$coronaResourcesDir/Native"
 } else {
     val resourceDir = coronaResourcesDir?.let { file("$it/../../../Native/").absolutePath }?.takeIf { file(it).exists() }
-    resourceDir ?: "${System.getenv("HOME")}/Library/Application Support/Corona/Native/"
+    resourceDir ?: "${System.getenv("HOME")}/Library/Application Support/Solar2D/Native/"
 }
 
 val coronaPlugins = file("$buildDirectory/corona-plugins")
@@ -63,14 +63,14 @@ fun checkCoronaNativeInstallation() {
     if (file("$nativeDir/Corona/android/resource/android-template.zip").exists())
         return
     if (windows) {
-        throw InvalidUserDataException("Corona Native was not set-up properly. Re-install Corona to fix this issue.")
+        throw InvalidUserDataException("Solar2D Native was not set-up properly. Re-install Solar2D to fix this issue.")
     } else {
         val setupNativeApp = File("/Applications").listFiles { f ->
-            f.isDirectory && f.name.startsWith("Corona")
+            f.isDirectory && f.name.startsWith("Solar2D")
         }.maxOrNull()?.let {
-            "${it.absolutePath}/Native/Setup Corona Native.app"
-        } ?: "Native/Setup Corona Native.app"
-        throw InvalidUserDataException("Corona Native was not set-up properly. Launch '$setupNativeApp'.")
+            "${it.absolutePath}/Native/Setup Solar2D Native.app"
+        } ?: "Native/Setup Solar2D Native.app"
+        throw InvalidUserDataException("Solar2D Native was not set-up properly. Launch '$setupNativeApp'.")
     }
 }
 
@@ -159,12 +159,12 @@ val androidDestPluginPlatform = if (coronaTargetStore.equals("amazon", ignoreCas
 
 val coronaAndroidPluginsCache = file(if (windows) {
     if (coronaCustomHome.isNullOrEmpty()) {
-        "${System.getenv("APPDATA")}/Corona Labs/Corona Simulator/build cache/$androidDestPluginPlatform"
+        "${System.getenv("APPDATA")}/Solar2D/Simulator/build cache/$androidDestPluginPlatform"
     } else {
         "$coronaCustomHome/build cache/$androidDestPluginPlatform"
     }
 } else {
-    "${System.getenv("HOME")}/Library/Application Support/Corona/build cache/$androidDestPluginPlatform"
+    "${System.getenv("HOME")}/Library/Application Support/Solar2D/build cache/$androidDestPluginPlatform"
 })
 
 val pluginDisabledMetadata = mutableSetOf<String>()
@@ -546,7 +546,7 @@ fun downloadAndProcessCoronaPlugins(reDownloadPlugins: Boolean = true) {
             fakeBuildData["targetAppStore"] = coronaTargetStore
             fakeBuildData["dailyBuildYear"] = dailyBuildYear
             fakeBuildData["dailyBuildRevision"] = dailyBuildRevision
-            fakeBuildData["appName"] = coronaAppFileName ?: "Corona App"
+            fakeBuildData["appName"] = coronaAppFileName ?: "Solar2D App"
             fakeBuildData.toJsonString()
         }
         val buildParams = JsonObject(mapOf(
@@ -697,7 +697,7 @@ fun downloadAndProcessCoronaPlugins(reDownloadPlugins: Boolean = true) {
                     , "$buildToolsDir/update_manifest.lua"
                     , /*1*/ "$buildToolsDir/AndroidManifest.template.xml"
                     , /*2*/ inputSettingsFile
-                    , /*3*/ coronaAppFileName ?: "Corona App"
+                    , /*3*/ coronaAppFileName ?: "Solar2D App"
                     , /*4*/ "$manifestGenDir/AndroidManifest.xml"
                     , /*5*/ "$buildDirectory/intermediates/plugins_metadata.json"
                     , /*6*/ "$buildToolsDir/strings.xml"
@@ -774,14 +774,14 @@ fun downloadAndProcessCoronaPlugins(reDownloadPlugins: Boolean = true) {
 }
 
 tasks.register("setUpCoronaAppAndPlugins") {
-    group = "Corona"
+    group = "Solar2D"
     doLast {
         downloadAndProcessCoronaPlugins()
     }
 }
 
 tasks.register("processPluginsNoDownload") {
-    if (coronaBuiltFromSource) group = "Corona"
+    if (coronaBuiltFromSource) group = "Solar2D"
     doLast {
         downloadAndProcessCoronaPlugins(false)
     }
@@ -826,7 +826,7 @@ tasks.register<Zip>("exportCoronaAppTemplate") {
 }
 
 tasks.register<Copy>("exportToNativeAppTemplate") {
-    if (coronaBuiltFromSource) group = "Corona-dev"
+    if (coronaBuiltFromSource) group = "Solar2D-dev"
     enabled = coronaBuiltFromSource
     val templateDir = "$rootDir/../../subrepos/enterprise/contents/Project Template/App/android"
 
@@ -865,7 +865,7 @@ val coronaNativeOutputDir = project.findProperty("coronaNativeOutputDir") as? St
         ?: "$nativeDir/Corona"
 
 tasks.register<Copy>("installAppTemplateToSim") {
-    if (coronaBuiltFromSource) group = "Corona-dev"
+    if (coronaBuiltFromSource) group = "Solar2D-dev"
     enabled = coronaBuiltFromSource
     dependsOn("exportCoronaAppTemplate")
     from("$buildDirectory/outputs") {
@@ -875,7 +875,7 @@ tasks.register<Copy>("installAppTemplateToSim") {
 }
 
 tasks.register<Copy>("installAppTemplateAndAARToSim") {
-    if (coronaBuiltFromSource) group = "Corona-dev"
+    if (coronaBuiltFromSource) group = "Solar2D-dev"
     enabled = coronaBuiltFromSource
     dependsOn("installAppTemplateToSim")
     dependsOn(":Corona:assembleRelease")

@@ -20,7 +20,7 @@ end
 
 -- get the numeric value of the "debugBuildProcess" preference or 0 if it's not set (note due to a Lua bug
 -- the value is actually the exit code multiplied by 256)
-local debugBuildProcess = os.execute("exit $(defaults read com.coronalabs.Corona_Simulator debugBuildProcess 2>/dev/null || echo 0)")
+local debugBuildProcess = os.execute("exit $(defaults read com.solar2d.simulator debugBuildProcess 2>/dev/null || echo 0)")
 
 CoronaPListSupport = {}
 

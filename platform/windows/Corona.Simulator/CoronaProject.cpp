@@ -139,7 +139,7 @@ CCoronaProject::Init( CString sPath )
 				{
 					m_sSaveDir.Append(_T("\\"));
 				}
-				m_sSaveDir.Append(_T("Corona Built Apps"));
+				m_sSaveDir.Append(_T("Solar2D Built Apps"));
 			}
 		}
 	}

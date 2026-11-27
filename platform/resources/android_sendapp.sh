@@ -10,7 +10,7 @@
 
 # Send an APK to an Android device connected to the computer and optionally launch it
 
-DEBUG_BUILD_PROCESS=$(defaults read com.coronalabs.Corona_Simulator debugBuildProcess 2>/dev/null)
+DEBUG_BUILD_PROCESS=$(defaults read com.solar2d.simulator debugBuildProcess 2>/dev/null)
 
 exec 2>&1
 
@@ -21,7 +21,7 @@ fi
 
 CORONA_ACTIVITY_NAME="com.ansca.corona.CoronaActivity"
 PROGRAM_NAME="ERROR" # $(basename "$0")
-SEND_TO_ALL=$(defaults read com.coronalabs.Corona_Simulator sendToAllDevices 2>/dev/null)
+SEND_TO_ALL=$(defaults read com.solar2d.simulator sendToAllDevices 2>/dev/null)
 CORONA_RES_DIR=$(dirname "$0")
 ADB="${CORONA_RES_DIR}/device-support/adb"
 AAPT="${CORONA_RES_DIR}/device-support/aapt"
@@ -119,7 +119,7 @@ do
 
 	# Install the APK
 	# First copy it to a "safe" filename because adb is fussy about things like UTF-8 in names
-	TMPNAME="/tmp/CoronaSDK$(echo "$APK" | md5).apk"
+	TMPNAME="/tmp/Solar2D$(echo "$APK" | md5).apk"
 	/bin/cp "$APK" "$TMPNAME"
 	# "$ADB" -s "$DEVICE_ID" install -r "$TMPNAME"
 	ADB_INSTALL_OUTPUT="$("$ADB" -s "$DEVICE_ID" install -r "$TMPNAME")"

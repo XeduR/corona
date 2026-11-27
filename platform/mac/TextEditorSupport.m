@@ -70,7 +70,7 @@ void TextEditorSupport_LaunchTextEditorWithFile(NSString* file_name, NSInteger l
 	{
 		//		NSLog(@"file_name=%@, ext=%@", app_path, file_extension);
 		// Technical Q&A QA1544 http://developer.apple.com/library/mac/#qa/qa2007/qa1544.html
-		// I'm not completely sure what getInfoForFile returns so this might need to be retested if we localize the Corona Simulator name.
+		// I'm not completely sure what getInfoForFile returns so this might need to be retested if we localize the Solar2D Simulator name.
 		NSString* this_app_name = [[NSFileManager defaultManager] displayNameAtPath:[[NSBundle mainBundle] bundlePath]];
 		
         // NSLog(@"TextEditorSupport_LaunchTextEditorWithFile: this_app_name=%@", this_app_name);
@@ -300,7 +300,7 @@ void TextEditorSupport_LaunchTextEditorWithFile(NSString* file_name, NSInteger l
 			[[NSWorkspace sharedWorkspace] openURL:mvim_url];	
 		}
 		// If our app is bound to Lua files as the default app, we want to redirect to something else since we currently don't have a built-in editor.
-		// Note: this_app_name is "Corona Simulator" while base_app_name is "Corona Simulator.app", so we use hasPrefix for simplicity.
+		// Note: this_app_name is "Solar2D Simulator" while base_app_name is "Solar2D Simulator.app", so we use hasPrefix for simplicity.
 		else if([base_app_name hasPrefix:this_app_name])
 		{
 			[[NSWorkspace sharedWorkspace] openFile:file_name withApplication:@"TextEdit.app"];

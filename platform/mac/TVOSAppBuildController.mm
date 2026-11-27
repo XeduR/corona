@@ -396,7 +396,7 @@ static NSString *kValueNone = @"None";
 		if (currentProvisioningProfileItem == nil || [[currentProvisioningProfileItem title] isEqualToString:kValueNone])
         {
             // We need a placeholder name for the server
-            apppackage = "com.coronalabs.tvos.xcodesimulator";
+            apppackage = "com.solar2d.tvos.xcodesimulator";
         }
         else
         {
@@ -493,14 +493,14 @@ static NSString *kValueNone = @"None";
     {
 	[self logEvent:@"build-succeeded"];
 
-        [appDelegate notifyWithTitle:@"Corona Simulator"
+        [appDelegate notifyWithTitle:@"Solar2D Simulator"
                          description:[NSString stringWithFormat:@"tvOS build of \"%@\" complete", self.appName]
                             iconData:nil];
         
 		if(isLiveBuild)
 		{
 			[self logEvent:@"build-is-live-build"];
-			NSString *liveServerPath = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Corona Live Server.app"];
+			NSString *liveServerPath = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Solar2D Live Server.app"];
 			[[NSWorkspace sharedWorkspace] openFile:self.projectPath withApplication:liveServerPath andDeactivate:NO];
 		}
 
@@ -553,7 +553,7 @@ static NSString *kValueNone = @"None";
 
         NSString *msg = nil;
 
-        [appDelegate notifyWithTitle:@"Corona Simulator"
+        [appDelegate notifyWithTitle:@"Solar2D Simulator"
                          description:[NSString stringWithFormat:@"Error building \"%@\" for tvOS", self.appName]
                             iconData:nil];
 
@@ -619,7 +619,7 @@ static NSString *kValueNone = @"None";
 
 	if ([tvosSimulatorOutput hasPrefix:@"ERROR:"])
 	{
-		NSString *errorMsg = @"*Corona Simulator* encountered an error installing the app:\n\n";
+		NSString *errorMsg = @"*Solar2D Simulator* encountered an error installing the app:\n\n";
 
 		[self logEvent:@"build-bungled" key:@"reason" value:@"sim-install-error"];
 
@@ -820,7 +820,7 @@ static NSString *kValueNone = @"None";
 
 		NSInteger alertResult = [self showModalSheet:title message:msg buttonLabels:buttons alertStyle:NSCriticalAlertStyle helpURL:helpURL parentWindow:[self window] completionHandler:nil];
 
-		Rtt_Log( "Corona Simulator: %s", [msg UTF8String] );
+		Rtt_Log( "Solar2D Simulator: %s", [msg UTF8String] );
 
 		if (alertResult == NSAlertFirstButtonReturn)
 		{
@@ -1127,7 +1127,7 @@ static NSString *kValueNone = @"None";
 #ifdef USE_APPLICATION_LOADER
         NSString *message = [NSString stringWithFormat:@"*%@* has been sent to the App Store", self.appName];
 
-		[appDelegate notifyWithTitle:@"Corona Simulator"
+		[appDelegate notifyWithTitle:@"Solar2D Simulator"
 						 description:[NSString stringWithFormat:@"Upload of \"%@\" to the App Store is complete", self.appName]
 							iconData:nil];
 #else

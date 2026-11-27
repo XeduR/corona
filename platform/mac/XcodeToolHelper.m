@@ -347,11 +347,11 @@ static const NSString* kXcodeToolHelperUserDefaultsPrefix = @"XcodeOverrideTool_
 {
 	NSString* path;
 	NSString* bundleResources = [[NSBundle mainBundle] resourcePath];
-	path = [[bundleResources stringByAppendingPathComponent:@"/../../../../../../../Corona Simulator.app/Contents/Resources"] stringByStandardizingPath];
+	path = [[bundleResources stringByAppendingPathComponent:@"/../../../../../../../Solar2D Simulator.app/Contents/Resources"] stringByStandardizingPath];
 	if([[NSFileManager defaultManager] fileExistsAtPath:path]) {
 		return path;
 	}
-	path = [[bundleResources stringByAppendingPathComponent:@"/../../../Corona Simulator.app/Contents/Resources"] stringByStandardizingPath];
+	path = [[bundleResources stringByAppendingPathComponent:@"/../../../Solar2D Simulator.app/Contents/Resources"] stringByStandardizingPath];
 	if([[NSFileManager defaultManager] fileExistsAtPath:path]) {
 		return path;
 	}

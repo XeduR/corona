@@ -11,7 +11,7 @@ local json = require "json"
 local lfs = require "lfs"
 local pluginCollector = require "CoronaBuilderPluginCollector"
 
-local debugBuildProcess = os.execute("exit $(defaults read com.coronalabs.Corona_Simulator debugBuildProcess 2>/dev/null || echo 0)")
+local debugBuildProcess = os.execute("exit $(defaults read com.solar2d.simulator debugBuildProcess 2>/dev/null || echo 0)")
 function log(...)
     if debugBuildProcess > 1 then
         print(...)
@@ -38,11 +38,11 @@ function findTemplate(params)
     if lfs.attributes(template, 'mode') == 'file' then
         return template
     end
-    template = params.resourceDir .. '/../../../../../../../Corona Simulator.app/Contents/Resources/iostemplate/' .. params.template
+    template = params.resourceDir .. '/../../../../../../../Solar2D Simulator.app/Contents/Resources/iostemplate/' .. params.template
     if lfs.attributes(template, 'mode') == 'file' then
         return template
     end
-    template = params.resourceDir .. '/../../../Corona Simulator.app/Contents/Resources/iostemplate/' .. params.template
+    template = params.resourceDir .. '/../../../Solar2D Simulator.app/Contents/Resources/iostemplate/' .. params.template
     if lfs.attributes(template, 'mode') == 'file' then
         return template
     end
@@ -115,7 +115,7 @@ function CreateOfflinePackage(params)
     end
     local builder = findBuilder(params)
     if not builder then
-        return 'Unable to find Corona Builder.'
+        return 'Unable to find CoronaBuilder.'
     end
     local luac = findLuac(params)
     if not luac then

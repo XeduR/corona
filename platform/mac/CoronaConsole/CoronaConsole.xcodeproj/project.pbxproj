@@ -55,7 +55,7 @@
 		C24219DE1D2623FC00A05BD0 /* NSString+Extensions.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = "NSString+Extensions.h"; path = "../../../apple/NSString+Extensions.h"; sourceTree = "<group>"; };
 		C25D62CD1C4ED8D000B591D1 /* ThemeConsole.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ThemeConsole.h; sourceTree = "<group>"; };
 		C25D62CE1C4ED8D000B591D1 /* ThemeConsole.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = ThemeConsole.m; sourceTree = "<group>"; };
-		C26DD0D51BD6B94700EC4F44 /* CoronaConsole.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CoronaConsole.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C26DD0D51BD6B94700EC4F44 /* Solar2DConsole.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Solar2DConsole.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C26DD0D81BD6B94700EC4F44 /* AppDelegate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AppDelegate.h; sourceTree = "<group>"; };
 		C26DD0D91BD6B94700EC4F44 /* AppDelegate.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = AppDelegate.m; sourceTree = "<group>"; };
 		C26DD0DC1BD6B94700EC4F44 /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
@@ -102,7 +102,7 @@
 		C26DD0D61BD6B94700EC4F44 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				C26DD0D51BD6B94700EC4F44 /* CoronaConsole.app */,
+				C26DD0D51BD6B94700EC4F44 /* Solar2DConsole.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -156,7 +156,7 @@
 			);
 			name = CoronaConsole;
 			productName = CoronaConsole;
-			productReference = C26DD0D51BD6B94700EC4F44 /* CoronaConsole.app */;
+			productReference = C26DD0D51BD6B94700EC4F44 /* Solar2DConsole.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -326,8 +326,8 @@
 				COMBINE_HIDPI_IMAGES = YES;
 				INFOPLIST_FILE = CoronaConsole/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
-				PRODUCT_BUNDLE_IDENTIFIER = com.coronalabs.CoronaConsole;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.solar2d.console;
+				PRODUCT_NAME = Solar2DConsole;
 			};
 			name = Debug;
 		};
@@ -337,8 +337,8 @@
 				COMBINE_HIDPI_IMAGES = YES;
 				INFOPLIST_FILE = CoronaConsole/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
-				PRODUCT_BUNDLE_IDENTIFIER = com.coronalabs.CoronaConsole;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.solar2d.console;
+				PRODUCT_NAME = Solar2DConsole;
 			};
 			name = Release;
 		};

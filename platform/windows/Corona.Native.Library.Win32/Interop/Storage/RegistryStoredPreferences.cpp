@@ -21,11 +21,9 @@
 namespace Interop { namespace Storage {
 
 #pragma region Public Constants
-const wchar_t* RegistryStoredPreferences::kAnscaCoronaKeyName = L"Ansca Corona";
-const wchar_t* RegistryStoredPreferences::kCoronaSimulatorKeyName = L"Corona Simulator";
-const wchar_t* RegistryStoredPreferences::kCoronaLabsKeyName = L"Corona Labs";
-const wchar_t* RegistryStoredPreferences::kCoronaSdkKeyName = L"Corona SDK";
-const wchar_t* RegistryStoredPreferences::kSimulatorProfileName = RegistryStoredPreferences::kAnscaCoronaKeyName;
+const wchar_t* RegistryStoredPreferences::kSolar2DKeyName = L"Solar2D";
+const wchar_t* RegistryStoredPreferences::kSimulatorKeyName = L"Simulator";
+const wchar_t* RegistryStoredPreferences::kSimulatorProfileName = RegistryStoredPreferences::kSolar2DKeyName;
 const wchar_t* RegistryStoredPreferences::kSimulatorPreferencesKeyName = L"Preferences";
 
 #pragma endregion
@@ -703,12 +701,12 @@ std::shared_ptr<RegistryStoredPreferences> RegistryStoredPreferences::ForSimulat
 	if (!sRegistryStoredPreferencesPointer)
 	{
 		// Set up the base registry path.
-		// References the Corona Simulator's "Preferences" key under the current user's section of the registry.
+		// References the Solar2D Simulator's "Preferences" key under the current user's section of the registry.
 		std::wstringstream stringStream;
 		stringStream << L"HKCU\\Software\\";
-		stringStream << RegistryStoredPreferences::kAnscaCoronaKeyName;
+		stringStream << RegistryStoredPreferences::kSolar2DKeyName;
 		stringStream << L'\\';
-		stringStream << RegistryStoredPreferences::kCoronaSimulatorKeyName;
+		stringStream << RegistryStoredPreferences::kSimulatorKeyName;
 		stringStream << L'\\';
 		stringStream << RegistryStoredPreferences::kSimulatorPreferencesKeyName;
 		std::wstring baseRegistryPath(stringStream.str());
@@ -733,12 +731,12 @@ std::shared_ptr<RegistryStoredPreferences> RegistryStoredPreferences::ForSimulat
 	if (!sRegistryStoredPreferencesPointer)
 	{
 		// Set up the base registry path.
-		// References the Corona Simulator's "Preferences" key under the machine section of the registry.
+		// References the Solar2D Simulator's "Preferences" key under the machine section of the registry.
 		std::wstringstream stringStream;
 		stringStream << L"HKLM\\Software\\";
-		stringStream << RegistryStoredPreferences::kAnscaCoronaKeyName;
+		stringStream << RegistryStoredPreferences::kSolar2DKeyName;
 		stringStream << L'\\';
-		stringStream << RegistryStoredPreferences::kCoronaSimulatorKeyName;
+		stringStream << RegistryStoredPreferences::kSimulatorKeyName;
 		stringStream << L'\\';
 		stringStream << RegistryStoredPreferences::kSimulatorPreferencesKeyName;
 		std::wstring baseRegistryPath(stringStream.str());

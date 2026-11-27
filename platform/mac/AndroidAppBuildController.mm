@@ -118,8 +118,8 @@ static NSString *kChooseFromFollowing = @"Choose from the following…";
 
 	if ( [self.androidAppPackage length] == 0 )
 	{
-		// Generate a default package id based on the user's email address + the app name
-		NSString *tmpPackageName = [@"com.coronalabs." stringByAppendingString:[[self.appName componentsSeparatedByCharactersInSet:[[NSCharacterSet alphanumericCharacterSet] invertedSet]] componentsJoinedByString:@"_"]];
+		// Generate a default package id from the app name
+		NSString *tmpPackageName = [@"com.solar2d.app." stringByAppendingString:[[self.appName componentsSeparatedByCharactersInSet:[[NSCharacterSet alphanumericCharacterSet] invertedSet]] componentsJoinedByString:@"_"]];
 
 		self.androidAppPackage = tmpPackageName;
 	}
@@ -188,7 +188,7 @@ static NSString *kChooseFromFollowing = @"Choose from the following…";
 {
 	BOOL androidSDKAccepted = [[NSUserDefaults standardUserDefaults] boolForKey:@"AndroidSDKAccepted"];
 	NSArray *paths = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES);
-	NSString *androidSDKLicensePath = [[paths objectAtIndex:0] stringByAppendingPathComponent:@"Corona/Android Build/sdk/licenses/android-sdk-license"];
+	NSString *androidSDKLicensePath = [[paths objectAtIndex:0] stringByAppendingPathComponent:@"Solar2D/Android Build/sdk/licenses/android-sdk-license"];
 	BOOL androidSDKLicenseExists = [[NSFileManager defaultManager] fileExistsAtPath:androidSDKLicensePath];
 
 	if(!androidSDKLicenseExists || !androidSDKAccepted) {
@@ -410,7 +410,7 @@ static NSString *kChooseFromFollowing = @"Choose from the following…";
     {
 	[self logEvent:@"build-succeeded"];
 
-        [appDelegate notifyWithTitle:@"Corona Simulator"
+        [appDelegate notifyWithTitle:@"Solar2D Simulator"
                          description:[NSString stringWithFormat:@"Android build of \"%@\" complete", self.appName]
                             iconData:nil];
 
@@ -418,7 +418,7 @@ static NSString *kChooseFromFollowing = @"Choose from the following…";
 		{
 			[self logEvent:@"build-is-live-build"];
 
-			NSString *liveServerPath = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Corona Live Server.app"];
+			NSString *liveServerPath = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Solar2D Live Server.app"];
 			[[NSWorkspace sharedWorkspace] openFile:self.projectPath withApplication:liveServerPath andDeactivate:NO];
 		}
 
@@ -456,7 +456,7 @@ static NSString *kChooseFromFollowing = @"Choose from the following…";
 
         NSString *msg = @"";
 
-        [appDelegate notifyWithTitle:@"Corona Simulator"
+        [appDelegate notifyWithTitle:@"Solar2D Simulator"
                          description:[NSString stringWithFormat:@"Error building \"%@\" for Android", self.appName]
                             iconData:nil];
 
@@ -524,7 +524,7 @@ static NSString *kChooseFromFollowing = @"Choose from the following…";
 
 		[self startTailDeviceSyslog:[XcodeToolHelper pathForAndroidDeviceSyslogUtility] appBundlePath:appBundlePath deviceID:@""];
 
-		NSString *message = [NSString stringWithFormat:@"*%@* is installed on the Android device and is ready to run\n\nThe Android device's syslog will appear in the Corona Console until this message is closed", self.appName];
+		NSString *message = [NSString stringWithFormat:@"*%@* is installed on the Android device and is ready to run\n\nThe Android device's syslog will appear in the Solar2D Simulator Console until this message is closed", self.appName];
 
 		[self showMessage:@"Device Installation Complete" message:message helpURL:nil parentWindow:[self window]];
 
@@ -1234,11 +1234,11 @@ static NSString *kChooseFromFollowing = @"Choose from the following…";
 		[alert setAlertStyle:NSWarningAlertStyle];
 		[alert setMessageText:@"Java Required"];
 		[alert setInformativeText:msg];
-		[alert setHelpAnchor:@"https://coronalabs.com/links/simulator/java-required"];
+		[alert setHelpAnchor:@"https://docs.coronalabs.com/guide/distribution/androidBuild/index.html"];
 		[alert setShowsHelp:YES];
 		[alert setDelegate:self];
 
-		Rtt_Log("Corona Simulator: %s", [msg UTF8String]);
+		Rtt_Log("Solar2D Simulator: %s", [msg UTF8String]);
 
 		NSInteger alertResult = [alert runModal];
 
@@ -1261,14 +1261,14 @@ static NSString *kChooseFromFollowing = @"Choose from the following…";
 	{
 		if (![[NSFileManager defaultManager] fileExistsAtPath:@"/usr/bin/java"])
 		{
-			[self showError:@"Cannot Find java Command Line Utility" message:@"Cannot find `/usr/bin/java`.  You should try reinstalling Java." helpURL:@"https://coronalabs.com/links/simulator/java-required" parentWindow:[self window]];
+			[self showError:@"Cannot Find java Command Line Utility" message:@"Cannot find `/usr/bin/java`.  You should try reinstalling Java." helpURL:@"https://docs.coronalabs.com/guide/distribution/androidBuild/index.html" parentWindow:[self window]];
 
 			return NO;
 		}
 
 		if (![[NSFileManager defaultManager] fileExistsAtPath:@"/usr/bin/keytool"])
 		{
-			[self showError:@"Cannot Find keytool Utility" message:@"Cannot find `/usr/bin/keytool`.  You should try reinstalling Java." helpURL:@"https://coronalabs.com/links/simulator/java-required" parentWindow:[self window]];
+			[self showError:@"Cannot Find keytool Utility" message:@"Cannot find `/usr/bin/keytool`.  You should try reinstalling Java." helpURL:@"https://docs.coronalabs.com/guide/distribution/androidBuild/index.html" parentWindow:[self window]];
 
 			return NO;
 		}

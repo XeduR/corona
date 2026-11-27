@@ -125,7 +125,7 @@ Rtt_EXPORT const luaL_Reg* Rtt_GetCustomModulesList()
 		NSFont *fixedFont = [NSFont userFixedPitchFontOfSize:[NSFont smallSystemFontSize]];
 		NSDictionary *pathAttributes = [NSDictionary dictionaryWithObject:fixedFont forKey:NSFontAttributeName];
 		NSString *link = @"http://docs.coronalabs.com/coronacards/osx/index.html";
-		NSString *linkText = @"\n\nCoronaCards documentation";
+		NSString *linkText = @"\n\nSolar2D documentation";
 		NSDictionary *linkAttributes = [NSDictionary dictionaryWithObject:link forKey:NSLinkAttributeName];
 		NSString *msgText = @"\n\n(no main.lua found)";
 		NSDictionary *msgAttributes = [NSDictionary dictionaryWithObject:msgFont forKey:NSFontAttributeName];
@@ -139,8 +139,8 @@ Rtt_EXPORT const luaL_Reg* Rtt_GetCustomModulesList()
 		[accessory setDrawsBackground:NO];
 
 		NSAlert *alert = [[[NSAlert alloc] init] autorelease];
-		[alert setMessageText:@"CoronaCards Error"];
-		[alert setInformativeText:@"Cannot load Corona project:"];
+		[alert setMessageText:@"Solar2D Error"];
+		[alert setInformativeText:@"Cannot load Solar2D project:"];
 		[alert setAccessoryView:accessory];
 		[alert runModal];
 

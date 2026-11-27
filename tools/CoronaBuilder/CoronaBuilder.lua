@@ -59,7 +59,7 @@ function CoronaBuilderDetermineTargetSDKVersion( sdkname, platformName, currentS
 	end
 
 	local coronaVersion = false
-	local failMessage = "cannot find a compatible CoronaSDK "..buildNum.." build target for "..sdkname.." SDK "..xcodeSDKVersion
+	local failMessage = "cannot find a compatible Solar2D "..buildNum.." build target for "..sdkname.." SDK "..xcodeSDKVersion
 	for idx, sdkParams in ipairs(SDKs[platformName]) do
 		-- print(idx, json.prettify(sdkParams))
 		if sdkParams['coronaVersion'] == params['platformVersion'] then
@@ -283,7 +283,7 @@ function CoronaBuilderDoesUserOwnSplashScreenControlPlugin(userID, platformName,
 		-- we either didn't find a license, or it's expired
 		mesg = "Splash Screen Control plugin not found for user '"..userID.."'\n"
 		mesg = mesg .. expiryMesg
-		mesg = mesg .. " - if you want to customize the splash screen you can get it here: https://marketplace.coronalabs.com/plugin/splash-screen-control"
+		mesg = mesg .. " - if you want to customize the splash screen you can get it here: https://docs.coronalabs.com/plugin/CoronaSplashControl/"
 	end
 
 	if isDebugBuild() then

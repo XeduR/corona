@@ -532,9 +532,9 @@ function webPackageApp( options )
 		if windows then
 			coronaRoot = os.getenv("CORONA_PATH")
 		else
-			local coronaDir = lfs.symlinkattributes(os.getenv('HOME') .. '/Library/Application Support/Corona/Native', "target")
+			local coronaDir = lfs.symlinkattributes(os.getenv('HOME') .. '/Library/Application Support/Solar2D/Native', "target")
 			if coronaDir then
-				coronaRoot = coronaDir .. "../Corona Simulator.app/Contents"
+				coronaRoot = coronaDir .. "../Solar2D Simulator.app/Contents"
 			end
 		end
 		template = pathJoin(coronaRoot , 'Resources', 'webtemplate.zip')

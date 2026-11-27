@@ -53,7 +53,7 @@ int main( int argc, const char *argv[] )
 			}
 			else
 			{
-				fprintf(stderr, "CoronaBuilder: cannot find a setting for CORONA_PATH.  Install Corona first\n");
+				fprintf(stderr, "CoronaBuilder: cannot find a setting for CORONA_PATH.  Install Solar2D first\n");
 				return 1;
 			}
 		}

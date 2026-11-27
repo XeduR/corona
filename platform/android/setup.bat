@@ -1,8 +1,8 @@
 @echo off
 setlocal enableextensions enabledelayedexpansion
-set SDK=%APPDATA%\Corona Labs\Corona Simulator\Android Build\sdk
+set SDK=%APPDATA%\Solar2D\Simulator\Android Build\sdk
 FOR %%A IN (%*) DO (
-    IF "%%A"=="/T" set SDK=%WINDIR%\Temp\Corona Labs\sdk
+    IF "%%A"=="/T" set SDK=%WINDIR%\Temp\Solar2D\sdk
 )
 if not exist "%SDK%\licenses" (
 md "%SDK%\licenses"

@@ -2,7 +2,7 @@
 #
 # build_dmg.sh
 #
-# Build the OS X DMG for the CoronaSDK product
+# Build the OS X DMG for the Solar2D product
 #
 
 # 1st arg is dst path
@@ -16,8 +16,8 @@ set -e # exit on any error
 TOOLSPATH=$(dirname "$0")
 SRCROOT="$TOOLSPATH/../.."
 PLATFORM_MAC="$SRCROOT/platform/mac"
-PRODUCT_DIR=Corona
-DSTDIR=$(date "+Corona.%Y.%m.%d")
+PRODUCT_DIR=Solar2D
+DSTDIR=$(date "+Solar2D.%Y.%m.%d")
 CUSTOM_ID=""
 S3_BUCKET=""
 FULL_BUILD_NUM=""
@@ -82,7 +82,7 @@ then
 	rm -rf "$TMPPATH"
 fi
 
-# Clean build of Corona Simulator.app
+# Clean build of Solar2D Simulator.app
 logfileprefix=$(date +"%Y-%m-%d-%H%M")
 logfilepath=$(pwd)/$TOOLSPATH/logs/$logfileprefix
 mkdir -pv "$logfilepath"
@@ -93,7 +93,7 @@ cd "$PLATFORM_MAC"
 
 if [ "${PIPESTATUS[0]}" -ne 0 ] #exit if the build script failed. $? gives us the output from tee not build.sh
 then
-	echo "BUILD ERROR: Could not build 'Corona Simulator.app'"
+	echo "BUILD ERROR: Could not build 'Solar2D Simulator.app'"
 	exit 22
 fi
 )
@@ -104,9 +104,9 @@ mkdir "$TMPPATH/${PRODUCT_DIR}"
 ditto "$SRCROOT/platform/resources/icons/CoronaSDK-DMG-DS_Store" "$TMPPATH"/.DS_Store
 bin/mac/seticon "$TMPPATH/${PRODUCT_DIR}" "$SRCROOT/platform/resources/icons/CoronaIcon-Folder.png"
 
-ditto -v -X "$TOOLSPATH/Corona Simulator.app" "$TMPPATH/${PRODUCT_DIR}/Corona Simulator.app"
+ditto -v -X "$TOOLSPATH/Solar2D Simulator.app" "$TMPPATH/${PRODUCT_DIR}/Solar2D Simulator.app"
 mkdir "${TMPPATH}/${PRODUCT_DIR}/${RESOURCE_DIR}"
-cp -v "$TOOLSPATH"/{debugger,"Corona Terminal"} "${TMPPATH}/${PRODUCT_DIR}/${RESOURCE_DIR}"
+cp -v "$TOOLSPATH"/{debugger,"Solar2D Terminal"} "${TMPPATH}/${PRODUCT_DIR}/${RESOURCE_DIR}"
 cp -v "$SRCROOT"/platform/resources/icons/Documentation.html "$TMPPATH"/${PRODUCT_DIR}/
 ditto -v -X "$2"/${SAMPLECODE_DIR}/ "$TMPPATH/${PRODUCT_DIR}/${SAMPLECODE_DIR}/"
 
@@ -129,19 +129,25 @@ ditto -v -X "$SRCROOT"/platform/iphone/Images.xcassets "$TMPPATH/${PRODUCT_DIR}/
 if [ "$ENTERPRISE" != "" ]
 then
 	(tar -C "$TMPPATH/${PRODUCT_DIR}/" -xf "$ENTERPRISE" && mv "$TMPPATH/${PRODUCT_DIR}/CoronaEnterprise" "$TMPPATH/${PRODUCT_DIR}/${NATIVE_DIR}" && ls "$TMPPATH/${PRODUCT_DIR}/${NATIVE_DIR}") || (echo "ERROR: failed to extract Enterprise" && exit 1)
-	ditto -v -X "$SRCROOT/sdk/dmg/Setup Corona Native.app" "$TMPPATH/${PRODUCT_DIR}/${NATIVE_DIR}/Setup Corona Native.app"
-	ditto -v -X "$SRCROOT/sdk/dmg/Setup Corona Enterprise.app" "$TMPPATH/${PRODUCT_DIR}/${NATIVE_DIR}/Setup Corona Enterprise.app"
-	cp -v "$SRCROOT/sdk/dmg/Setup Corona.icns" "$TMPPATH/${PRODUCT_DIR}/${NATIVE_DIR}/Setup Corona Native.app/Contents/Resources/applet.icns"
-	cp -v "$SRCROOT/sdk/dmg/Setup Corona.icns" "$TMPPATH/${PRODUCT_DIR}/${NATIVE_DIR}/Setup Corona Enterprise.app/Contents/Resources/applet.icns"
-	xattr -cr "$TMPPATH/${PRODUCT_DIR}/${NATIVE_DIR}/Setup Corona Native.app"
-	xattr -cr "$TMPPATH/${PRODUCT_DIR}/${NATIVE_DIR}/Setup Corona Enterprise.app"
+	SETUP_NATIVE_APP="$TMPPATH/${PRODUCT_DIR}/${NATIVE_DIR}/Setup Solar2D Native.app"
+	osacompile -o "$SETUP_NATIVE_APP" "$SRCROOT/sdk/Setup Solar2D Native.applescript"
+	cp -v "$SRCROOT/sdk/dmg/Setup Solar2D.icns" "$SETUP_NATIVE_APP/Contents/Resources/applet.icns"
+
+	# Newer osacompile also writes an asset-catalog icon that Finder prefers over applet.icns.
+	rm -f "$SETUP_NATIVE_APP/Contents/Resources/Assets.car"
+	if /usr/libexec/PlistBuddy -c "Print :CFBundleIconName" "$SETUP_NATIVE_APP/Contents/Info.plist" > /dev/null 2>&1
+	then
+		/usr/libexec/PlistBuddy -c "Delete :CFBundleIconName" "$SETUP_NATIVE_APP/Contents/Info.plist"
+	fi
+
+	xattr -cr "$SETUP_NATIVE_APP"
 fi
 
 # unfortunately, since macOS 10.12 resource forks can not be signed, so removing some icons
 # bin/mac/seticon "$TMPPATH/${PRODUCT_DIR}/${RESOURCE_DIR}/debugger" "$SRCROOT/platform/resources/icons/CoronaIcon-Debugger.png"
 # bin/mac/seticon "$TMPPATH/${PRODUCT_DIR}/${SAMPLECODE_DIR}" "$SRCROOT/platform/resources/icons/CoronaIcon-Folder.png"
 # bin/mac/seticon "$TMPPATH/${PRODUCT_DIR}/${RESOURCE_DIR}" "$SRCROOT/platform/resources/icons/CoronaIcon-Folder.png"
-bin/mac/seticon "$TMPPATH/${PRODUCT_DIR}/${NATIVE_DIR}" "$SRCROOT/platform/resources/icons/CoronaIcon-Folder.png"
+bin/mac/seticon "$TMPPATH/${PRODUCT_DIR}/${NATIVE_DIR}" "$SRCROOT/platform/resources/icons/CoronaIcon-Folder-Native.png"
 bin/mac/seticon "$TMPPATH/${PRODUCT_DIR}/Documentation.html" "$SRCROOT/platform/resources/icons/CoronaIcon-Docs.png"
 #bin/mac/seticon "$TMPPATH/${PRODUCT_DIR}/${RESOURCE_DIR}/Corona Terminal" "$SRCROOT/platform/resources/icons/CoronaIcon-Terminal.png"
 xcrun SetFile -a E "$TMPPATH/${PRODUCT_DIR}/Documentation.html" # hide extension
@@ -287,7 +293,7 @@ rm -rf "$TMPPATH"		# Remove tmp folder
 
 # Convert tmp dmg into read-only dmg and add license
 # hdiutil unflatten "$DSTBASE/$DMG_FILE"
-# "$TOOLSPATH/AddLicense" "$DSTBASE/$DMG_FILE" English "$SRCROOT/sdk/dmg/Corona_License.rtf"
+# "$TOOLSPATH/AddLicense" "$DSTBASE/$DMG_FILE" English "$SRCROOT/sdk/dmg/Solar2D_License.rtf"
 # hdiutil flatten "$DSTBASE/$DMG_FILE"
 
 codesign --timestamp --deep --force --options runtime --strict --sign "Developer ID Application: Corona Labs Inc" "$DSTBASE/$DMG_FILE"

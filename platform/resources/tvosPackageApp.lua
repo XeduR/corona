@@ -30,14 +30,14 @@ end
 
 -- get the numeric value of the "debugBuildProcess" preference or 0 if it's not set (note due to a Lua bug
 -- the value is actually the exit code multiplied by 256)
-local debugBuildProcess = os.execute("exit $(defaults read com.coronalabs.Corona_Simulator debugBuildProcess 2>/dev/null || echo 0)") / 256
+local debugBuildProcess = os.execute("exit $(defaults read com.solar2d.simulator debugBuildProcess 2>/dev/null || echo 0)") / 256
 
 local xcodetoolhelper = nil
 
 
 -- Read a value from the user's preferences
 local function getPreference( prefName )
-	return captureCommandOutput("defaults read com.coronalabs.Corona_Simulator "..tostring(prefName))
+	return captureCommandOutput("defaults read com.solar2d.simulator "..tostring(prefName))
 end
 
 -- Double quote a string escaping backslashes and any double quotes
@@ -539,7 +539,7 @@ local function getCoronaXcodeAssetBundle( options )
 
 	-- Determine if we need a bundle created.
 	if ( createIconAssets or createLaunchImage ) then
-		setStatus( "Creating Corona.xcassets" )
+		setStatus( "Creating Xcode asset catalog" )
 
 		-- Create asset bundle folder.
 		local bundleLocation = getCoronaXcodeAssetBundleLocation( options )
@@ -556,7 +556,7 @@ local function getCoronaXcodeAssetBundle( options )
 
 		-- Create launch image bundle.
 		if ( createLaunchImage ) then
-			setStatus( "Creating Corona.xcassets - launch image" )
+			setStatus( "Creating Xcode asset catalog - launch image" )
 
 			local launchImageBundleLocation = makepath( bundleLocation, "tvOS LaunchImage.launchimage" )
 			local launchImageContents = {
@@ -585,7 +585,7 @@ local function getCoronaXcodeAssetBundle( options )
 
 		-- Create icon and top shelf image bundles
 		if ( createIconAssets ) then
-			setStatus( "Creating Corona.xcassets - icon assets" )
+			setStatus( "Creating Xcode asset catalog - icon assets" )
 
 			-- Create parent bundle.
 			local iconBundleLocation = makepath( bundleLocation, "tvOS Icon.brandassets" )
@@ -716,7 +716,7 @@ function getActoolCommand( options )
 	cmd = cmd .. " --target-device tv"
 	cmd = cmd .. " --minimum-deployment-target 9.0"
 
-	-- Show notices if default com.coronalabs.Corona_Simulator:debugBuildProcess > 1
+	-- Show notices if default com.solar2d.simulator:debugBuildProcess > 1
 	if ( debugBuildProcess > 0 ) then
 		cmd = cmd .. " --notices"
 	end
@@ -1927,7 +1927,7 @@ function tvosPostPackage( params )
 			if ( lfs.attributes( coronaXcassetsLocation ) ~= nil ) then
 				local status, errorMessage = runScript( "rm -rf " .. quoteString( coronaXcassetsLocation ) )
 				if ( not status and errorMessage ) then
-					return "Failed to clean Corona.xcassets: " .. errorMessage
+					return "Failed to clean Xcode asset catalog: " .. errorMessage
 				end
 			end
 			local actoolPlistLocation = getActoolPlistLocation( options )

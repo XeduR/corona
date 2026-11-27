@@ -66,9 +66,9 @@ static void NotificationCallback(CFNotificationCenterRef center, void *observer,
 
 	simulator = [NSRunningApplication runningApplicationWithProcessIdentifier:getppid()];
 
-	if (! [[simulator bundleIdentifier] isEqualToString:@"com.coronalabs.Corona_Simulator"])
+	if (! [[simulator bundleIdentifier] isEqualToString:@"com.solar2d.simulator"])
 	{
-		NSLog(@"CoronaConsole should only be run by Corona Simulator");
+		NSLog(@"Solar2DConsole should only be run by Solar2D Simulator");
 	}
 	else
 	{

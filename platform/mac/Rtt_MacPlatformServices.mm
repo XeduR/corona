@@ -140,7 +140,7 @@ MacPlatformServices::Platform() const
 	return fPlatform;
 }
 
-#define Rtt_CORONA_DOMAIN "com.coronalabs.Corona_Simulator" // "com.anscamobile.ratatouille"
+#define Rtt_CORONA_DOMAIN "com.solar2d.simulator"
 static const char kCoronaDomainUTF8[] = Rtt_CORONA_DOMAIN;
 static CFStringRef kCoronaDomain = CFSTR( Rtt_CORONA_DOMAIN );
 #undef Rtt_CORONA_DOMAIN

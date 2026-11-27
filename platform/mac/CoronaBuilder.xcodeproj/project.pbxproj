@@ -983,7 +983,7 @@
 		C2F1BAFE1EF48F2F00D77BD7 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				C2F1BB171EF48F3000D77BD7 /* Corona Simulator.app */,
+				C2F1BB171EF48F3000D77BD7 /* Solar2D Simulator.app */,
 				C2F1BB191EF48F3000D77BD7 /* libCoronaCore.a */,
 				C2F1BB1B1EF48F3000D77BD7 /* libBox2D.a */,
 				C2F1BB1D1EF48F3000D77BD7 /* liblua.a */,
@@ -1146,10 +1146,10 @@
 			remoteRef = C2F1BAFB1EF48EF500D77BD7 /* PBXContainerItemProxy */;
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
-		C2F1BB171EF48F3000D77BD7 /* Corona Simulator.app */ = {
+		C2F1BB171EF48F3000D77BD7 /* Solar2D Simulator.app */ = {
 			isa = PBXReferenceProxy;
 			fileType = wrapper.application;
-			path = "Corona Simulator.app";
+			path = "Solar2D Simulator.app";
 			remoteRef = C2F1BB161EF48F3000D77BD7 /* PBXContainerItemProxy */;
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
@@ -1535,7 +1535,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "com.coronalabs.${PRODUCT_NAME:rfc1034identifier}";
+				PRODUCT_BUNDLE_IDENTIFIER = com.solar2d.builder;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE = "";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -1575,7 +1575,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = "com.coronalabs.${PRODUCT_NAME:rfc1034identifier}";
+				PRODUCT_BUNDLE_IDENTIFIER = com.solar2d.builder;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE = "";
 				USER_HEADER_SEARCH_PATHS = (

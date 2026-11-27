@@ -489,7 +489,7 @@ CORONA_API int CoronaWin32RuntimeRun(
 		WinString message(result.GetMessage());
 		if (message.IsEmpty())
 		{
-			message.SetUTF16(L"An unknown error occurred while starting up the Corona runtime.");
+			message.SetUTF16(L"An unknown error occurred while starting up the Solar2D runtime.");
 			isError = true;
 		}
 

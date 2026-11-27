@@ -17,7 +17,7 @@
 		A4841159151161C00074BD57 /* MainWindow-iPad.xib in Resources */ = {isa = PBXBuildFile; fileRef = A4841157151161C00074BD57 /* MainWindow-iPad.xib */; };
 		A484115A151161C00074BD57 /* MainWindow.xib in Resources */ = {isa = PBXBuildFile; fileRef = A4841158151161C00074BD57 /* MainWindow.xib */; };
 		A484115F151162820074BD57 /* FBDialog.bundle in Resources */ = {isa = PBXBuildFile; fileRef = A484115E151162820074BD57 /* FBDialog.bundle */; };
-		A4841161151267970074BD57 /* Corona3rdPartyLicenses.txt in Resources */ = {isa = PBXBuildFile; fileRef = A4841160151267970074BD57 /* Corona3rdPartyLicenses.txt */; };
+		A4841161151267970074BD57 /* Solar2D3rdPartyLicenses.txt in Resources */ = {isa = PBXBuildFile; fileRef = A4841160151267970074BD57 /* Solar2D3rdPartyLicenses.txt */; };
 		A484117715128D5D0074BD57 /* AddressBook.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A484116315128D5C0074BD57 /* AddressBook.framework */; };
 		A484117815128D5D0074BD57 /* AddressBookUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A484116415128D5C0074BD57 /* AddressBookUI.framework */; };
 		A484117915128D5D0074BD57 /* AudioToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A484116515128D5C0074BD57 /* AudioToolbox.framework */; };
@@ -60,7 +60,7 @@
 		A4841157151161C00074BD57 /* MainWindow-iPad.xib */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.xib; name = "MainWindow-iPad.xib"; path = "Libraries/Corona/MainWindow-iPad.xib"; sourceTree = SOURCE_ROOT; };
 		A4841158151161C00074BD57 /* MainWindow.xib */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.xib; name = MainWindow.xib; path = Libraries/Corona/MainWindow.xib; sourceTree = SOURCE_ROOT; };
 		A484115E151162820074BD57 /* FBDialog.bundle */ = {isa = PBXFileReference; lastKnownFileType = "wrapper.plug-in"; name = FBDialog.bundle; path = Libraries/Facebook/FBDialog.bundle; sourceTree = SOURCE_ROOT; };
-		A4841160151267970074BD57 /* Corona3rdPartyLicenses.txt */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; name = Corona3rdPartyLicenses.txt; path = Libraries/Corona/Corona3rdPartyLicenses.txt; sourceTree = SOURCE_ROOT; };
+		A4841160151267970074BD57 /* Solar2D3rdPartyLicenses.txt */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; name = Solar2D3rdPartyLicenses.txt; path = Libraries/Corona/Solar2D3rdPartyLicenses.txt; sourceTree = SOURCE_ROOT; };
 		A484116315128D5C0074BD57 /* AddressBook.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AddressBook.framework; path = System/Library/Frameworks/AddressBook.framework; sourceTree = SDKROOT; };
 		A484116415128D5C0074BD57 /* AddressBookUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AddressBookUI.framework; path = System/Library/Frameworks/AddressBookUI.framework; sourceTree = SDKROOT; };
 		A484116515128D5C0074BD57 /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
@@ -220,7 +220,7 @@
 				A49BEF0715193CAB004F2BBE /* lua.h */,
 				A49BEF0815193CAB004F2BBE /* lualib.h */,
 				A48411541511613D0074BD57 /* libplayer.xcframework */,
-				A4841160151267970074BD57 /* Corona3rdPartyLicenses.txt */,
+				A4841160151267970074BD57 /* Solar2D3rdPartyLicenses.txt */,
 				A4841157151161C00074BD57 /* MainWindow-iPad.xib */,
 				A4841158151161C00074BD57 /* MainWindow.xib */,
 			);
@@ -308,7 +308,7 @@
 				A4841159151161C00074BD57 /* MainWindow-iPad.xib in Resources */,
 				A484115A151161C00074BD57 /* MainWindow.xib in Resources */,
 				A484115F151162820074BD57 /* FBDialog.bundle in Resources */,
-				A4841161151267970074BD57 /* Corona3rdPartyLicenses.txt in Resources */,
+				A4841161151267970074BD57 /* Solar2D3rdPartyLicenses.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

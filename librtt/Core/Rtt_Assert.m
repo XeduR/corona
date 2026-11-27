@@ -208,11 +208,11 @@ Rtt_VLogException( const char *format, va_list ap )
 					fputs([timestamp UTF8String], stdout);
 				}
 
-				// Include the process name if it's not "Corona Simulator" (distinguishes output
+				// Include the process name if it's not "Solar2D Simulator" (distinguishes output
 				// from OS X apps run from build dialog)
 				NSString *processName = [[NSProcessInfo processInfo] processName];
 
-				if (! [processName isEqualToString:@"Corona Simulator"])
+				if (! [processName isEqualToString:@"Solar2D Simulator"])
 				{
 					fputs([processName UTF8String], stdout);
 					fputs(": ", stdout);

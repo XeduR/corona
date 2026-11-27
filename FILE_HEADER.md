@@ -1,6 +1,6 @@
-# Corona File headers
+# Solar2D File headers
 
-Corona source code files should have following headers
+Solar2D source code files should have following headers
 
 # C/C++/Java
 

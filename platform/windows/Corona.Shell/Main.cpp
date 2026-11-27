@@ -168,7 +168,7 @@ int APIENTRY wWinMain(
 	//       We don't want to show the window until we let Corona do size it according to the "build.settings" file.
 #ifdef Rtt_CORONA_SHELL
 	const wchar_t kDefaultWindowClassName[] = L"CoronaLabs.Corona.Shell.Window";
-	const wchar_t kDefaultWindowTitleText[] = L"Corona Shell";
+	const wchar_t kDefaultWindowTitleText[] = L"Solar2D Shell";
 #else
 	const wchar_t kDefaultWindowClassName[] = L"CoronaLabs.Corona.App.Window";
 	const wchar_t kDefaultWindowTitleText[] = L"";
@@ -373,7 +373,7 @@ int APIENTRY wWinMain(
 		::OPENFILENAMEW openFileSettings{};
 		openFileSettings.lStructSize = sizeof(openFileSettings);
 		openFileSettings.hwndOwner = sMainWindowHandle;
-		openFileSettings.lpstrTitle = L"Select a Corona Project \"main.lua\" File";
+		openFileSettings.lpstrTitle = L"Select a Solar2D Project \"main.lua\" File";
 		openFileSettings.lpstrFilter = L"Main Lua File (main.lua)\0main.lua\0All Files (*.*)\0*.*\0\0";
 		openFileSettings.Flags = OFN_HIDEREADONLY | OFN_FILEMUSTEXIST;
 		openFileSettings.lpstrFile = filePath;

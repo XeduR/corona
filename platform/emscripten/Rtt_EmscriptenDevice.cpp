@@ -201,7 +201,7 @@ DeviceOrientation::Type EmscriptenDevice::GetOrientation() const
 	
 	const char* EmscriptenDevice::GetManufacturer() const
 {
-	return "Corona Labs";
+	return "Solar2D";
 }
 	
 #pragma endregion

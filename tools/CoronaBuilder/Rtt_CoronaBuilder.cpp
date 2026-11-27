@@ -260,23 +260,11 @@ CoronaBuilder::Usage( const char *arg0 )
 
 	fprintf( stderr,
 		"'command' can be one of:\n"
-		"\tauthorize\n"
-		"\tdeauthorize\n"
         "\tbuild\n"
 		"\tplugins\n"
         "\tversion\n"
 		"\n" );
 		
-	fprintf( stderr,
-		"'authorize' has 2 required arguments:\n"
-		"\t%s authorize user password\n"
-		"\n", progname.GetString());
-
-	fprintf( stderr,
-		"'deauthorize' does not require arguments. If you provide arguments, you must supply both.\n"
-		"\t%s deauthorize [user password]\n"
-		"\n", progname.GetString());
-
 	fprintf( stderr,
 		"'build' takes the following arguments:\n"
 		"\t%s build [--lua] argsFile\n"
@@ -291,7 +279,7 @@ CoronaBuilder::Usage( const char *arg0 )
 		"\t\t\tappVersion='1.0',\n"
 		"\t\t\tdstPath='/Users/appdev/Desktop',\n"
 		"\t\t\tcertificatePath='/Users/appdev/Library/MobileDevice/Provisioning Profiles/Dev.mobileprovision',\n"
-		"\t\t\tprojectPath='/Applications/Corona/SampleCode/Graphics/Fishies',\n"
+		"\t\t\tprojectPath='/Applications/Solar2D/SampleCode/Graphics/Fishies',\n"
 		"\t\t}\n"
 		"\t\treturn params\n"
 		"\n", progname.GetString());

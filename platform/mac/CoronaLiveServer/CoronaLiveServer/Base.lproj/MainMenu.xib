@@ -22,11 +22,11 @@
         <customObject id="YLy-65-1bz" customClass="NSFontManager"/>
         <menu title="Main Menu" systemMenu="main" id="AYu-sK-qS6">
             <items>
-                <menuItem title="Corona Live Server" id="4Rl-Oz-Vlu">
+                <menuItem title="Solar2D Live Server" id="4Rl-Oz-Vlu">
                     <modifierMask key="keyEquivalentModifierMask"/>
-                    <menu key="submenu" title="Corona Live Server" id="WpB-3z-1Di">
+                    <menu key="submenu" title="Solar2D Live Server" id="WpB-3z-1Di">
                         <items>
-                            <menuItem title="About Corona Live Server" id="LAF-zX-yrz">
+                            <menuItem title="About Solar2D Live Server" id="LAF-zX-yrz">
                                 <modifierMask key="keyEquivalentModifierMask"/>
                                 <connections>
                                     <action selector="orderFrontStandardAboutPanel:" target="-1" id="7gb-CH-73l"/>
@@ -58,7 +58,7 @@
                                 </connections>
                             </menuItem>
                             <menuItem isSeparatorItem="YES" id="P4L-cU-BE0"/>
-                            <menuItem title="Quit Corona Live Server" keyEquivalent="q" id="a8W-EK-S8q">
+                            <menuItem title="Quit Solar2D Live Server" keyEquivalent="q" id="a8W-EK-S8q">
                                 <connections>
                                     <action selector="terminate:" target="-1" id="q5O-Fz-5e7"/>
                                 </connections>
@@ -210,7 +210,7 @@ CA
                     <modifierMask key="keyEquivalentModifierMask"/>
                     <menu key="submenu" title="Help" systemMenu="help" id="AwS-KD-wqf">
                         <items>
-                            <menuItem title="Corona Live Server Help" id="Ef4-gC-zn6">
+                            <menuItem title="Solar2D Live Server Help" id="Ef4-gC-zn6">
                                 <modifierMask key="keyEquivalentModifierMask"/>
                                 <connections>
                                     <action selector="onlineDocs:" target="Voe-Tx-rLC" id="5i3-b4-Bm8"/>

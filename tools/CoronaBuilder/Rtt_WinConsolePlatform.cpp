@@ -90,7 +90,7 @@ namespace Rtt
 
 		// Append the Corona Simulator's subdirectory path and copy it to the given argument.
 		path = appDataDirectoryPath;
-		path += L"\\Corona Labs\\Corona Simulator";
+		path += L"\\Solar2D\\Simulator";
 		return true;
 	}
 

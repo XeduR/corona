@@ -284,7 +284,7 @@ int CSimulatorView::OnCreate(LPCREATESTRUCT lpCreateStruct)
 	myDocs[0] = 0;
 
 	HRESULT hr = ::SHGetFolderPath(NULL, CSIDL_APPDATA, NULL, 0, myDocs);
-	_tcscat_s(myDocs, MAX_PATH, _T("\\Corona Labs\\Corona Simulator\\Skins\\"));
+	_tcscat_s(myDocs, MAX_PATH, _T("\\Solar2D\\Simulator\\Skins\\"));
 	mUserSkinsDir = myDocs;
 
 	mCustomSkinFileName = mUserSkinsDir + _T("CustomDevice.lua.tmp");
@@ -2126,7 +2126,7 @@ bool CSimulatorView::VerifyAllPluginsAcquired()
 			WinString missingPluginsString(L"");
 			if (!utf8MissingPluginsString.IsEmpty())
 			{
-				missingPluginsString.SetUTF16(L"Corona failed to acquire the following plugins:\n- ");
+				missingPluginsString.SetUTF16(L"Solar2D failed to acquire the following plugins:\n- ");
 				WinString stringBuffer(utf8MissingPluginsString.GetString());
 				stringBuffer.Replace("\n", "\n- ");
 				missingPluginsString.Append(stringBuffer.GetUTF16());
@@ -2359,7 +2359,7 @@ void CSimulatorView::RunCoronaProject(CString& projectPath)
 			auto errorMessage = result.GetMessageW();
 			if (!errorMessage || (L'\0' == errorMessage[0]))
 			{
-				errorMessage = L"Failed to load Corona project.";
+				errorMessage = L"Failed to load Solar2D project.";
 			}
 			::MessageBoxW(GetSafeHwnd(), errorMessage, (LPCWSTR)title, MB_OK | MB_ICONWARNING);
 		}

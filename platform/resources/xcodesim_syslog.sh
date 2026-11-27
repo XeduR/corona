@@ -14,7 +14,7 @@
 # Tail the syslog the specified iOS device filtering for Corona
 #
 
-DEBUG_BUILD_PROCESS=$(defaults read com.coronalabs.Corona_Simulator debugBuildProcess 2>/dev/null)
+DEBUG_BUILD_PROCESS=$(defaults read com.solar2d.simulator debugBuildProcess 2>/dev/null)
 
 if [ "${DEBUG_BUILD_PROCESS:=0}" -gt 2 ]
 then

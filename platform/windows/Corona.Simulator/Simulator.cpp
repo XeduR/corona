@@ -116,10 +116,10 @@ BOOL CSimulatorApp::InitInstance()
 	// the specific initialization routines you do not need
 	// Change the registry key under which our settings are stored
 	{
-		WinString stringTranscoder(Interop::Storage::RegistryStoredPreferences::kAnscaCoronaKeyName);
+		WinString stringTranscoder(Interop::Storage::RegistryStoredPreferences::kSolar2DKeyName);
 		SetRegistryKey(stringTranscoder.GetTCHAR());
 
-		WinString profileName(Interop::Storage::RegistryStoredPreferences::kCoronaSimulatorKeyName);
+		WinString profileName(Interop::Storage::RegistryStoredPreferences::kSimulatorKeyName);
 		m_pszProfileName = _tcsdup(profileName.GetTCHAR());
 
 		// Hacks to make life easier
@@ -168,7 +168,7 @@ BOOL CSimulatorApp::InitInstance()
 			TEXT("Solar2D Simulator"),
 			MB_OK | MB_ICONEXCLAMATION,
 			IDOK,
-			L"CoronaShowCrashWarning");
+			L"Solar2DShowCrashWarning");
 	}
 	else
 	{
@@ -271,9 +271,9 @@ BOOL CSimulatorApp::InitInstance()
 		WinString outputViewerArgs;
 
 		outputViewerArgs.Format("/parentProcess:%ld", ::GetCurrentProcessId());
-		outputViewerArgs.Append(L" /disableClose /windowName:\"Corona Simulator Console\"");
+		outputViewerArgs.Append(L" /disableClose /windowName:\"Solar2D Simulator Console\"");
 
-		outputViewerFilePath.Append(L"\\Corona.Console.exe");
+		outputViewerFilePath.Append(L"\\Solar2D.Console.exe");
 		Interop::Ipc::Process::LaunchSettings launchSettings{};
 		launchSettings.FileNamePath = outputViewerFilePath.GetUTF16();
 		launchSettings.CommandLineArguments = outputViewerArgs.GetTCHAR();

@@ -292,7 +292,7 @@ using namespace Rtt;
 	{
 		[self logEvent:@"build-succeeded"];
 		
-		[appDelegate notifyWithTitle:@"Corona Simulator"
+		[appDelegate notifyWithTitle:@"Solar2D Simulator"
 										 description:[NSString stringWithFormat:@"HTML5 build of \"%@\" complete", self.appName]
 												iconData:nil];
 		
@@ -308,15 +308,15 @@ using namespace Rtt;
 	//		[self showMessage:@"Build Complete" message:message helpURL:nil parentWindow:[self window]];
 			
 	//		[self closeBuild:self];
-		NSRunningApplication *app = [[NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.coronalabs.CoronaLiveServer"] firstObject];
+		NSRunningApplication *app = [[NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.solar2d.liveserver"] firstObject];
 		if(!app) {
-			NSString *liveServerPath = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Corona Live Server.app"];
+			NSString *liveServerPath = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"Solar2D Live Server.app"];
 			app = [[NSWorkspace sharedWorkspace] launchApplicationAtURL:[NSURL fileURLWithPath:liveServerPath] options:(NSWorkspaceLaunchAndHide|NSWorkspaceLaunchWithoutActivation) configuration:@{} error:nil];
 		}
 		NSString *dstHtmlPath = [self.dstPath stringByAppendingPathComponent:[self.appName stringByAppendingString:@".html5"]];
 		dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
 			if(!app.finishedLaunching) {
-				while (![[[NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.coronalabs.CoronaLiveServer"] firstObject] isFinishedLaunching]) {
+				while (![[[NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.solar2d.liveserver"] firstObject] isFinishedLaunching]) {
 					[NSThread sleepForTimeInterval:0.01];
 				}
 			}
@@ -340,7 +340,7 @@ using namespace Rtt;
 		
 		NSString *msg = @"";
 		
-		[appDelegate notifyWithTitle:@"Corona Simulator"
+		[appDelegate notifyWithTitle:@"Solar2D Simulator"
 										 description:[NSString stringWithFormat:@"Error building \"%@\" for HTML5", self.appName]
 												iconData:nil];
 		

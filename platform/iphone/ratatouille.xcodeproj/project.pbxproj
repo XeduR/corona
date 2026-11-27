@@ -91,7 +91,7 @@
 		A46885EA18062D4800381941 /* libtachyon.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A4B93F9717596F60003466CC /* libtachyon.a */; };
 		A4693568169D62DA00723568 /* MainWindow.xib in Resources */ = {isa = PBXBuildFile; fileRef = 28AD733E0D9D9553002E5188 /* MainWindow.xib */; };
 		A4693569169D62DA00723568 /* MainWindow-iPad.xib in Resources */ = {isa = PBXBuildFile; fileRef = 000DCD9612B0759700042A5E /* MainWindow-iPad.xib */; };
-		A469356B169D62DA00723568 /* Corona3rdPartyLicenses.txt in Resources */ = {isa = PBXBuildFile; fileRef = 004A5F321368DA41003BD9DA /* Corona3rdPartyLicenses.txt */; };
+		A469356B169D62DA00723568 /* Solar2D3rdPartyLicenses.txt in Resources */ = {isa = PBXBuildFile; fileRef = 004A5F321368DA41003BD9DA /* Solar2D3rdPartyLicenses.txt */; };
 		A46935B8169D62DA00723568 /* libobjc.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 000DCED912B0824800042A5E /* libobjc.dylib */; };
 		A46936B7169DED4700723568 /* AppDelegate.mm in Sources */ = {isa = PBXBuildFile; fileRef = A46936B4169DED4700723568 /* AppDelegate.mm */; };
 		A46936BC169DED6500723568 /* CoronaViewPrivate.mm in Sources */ = {isa = PBXBuildFile; fileRef = A46936B9169DED6500723568 /* CoronaViewPrivate.mm */; };
@@ -272,7 +272,7 @@
 		F50E7EB324FA923B009F165B /* CoronaResources.bundle in Resources */ = {isa = PBXBuildFile; fileRef = A48B825C16D594AA00CA01A1 /* CoronaResources.bundle */; };
 		F50E7EB424FA923B009F165B /* MainWindow.xib in Resources */ = {isa = PBXBuildFile; fileRef = 28AD733E0D9D9553002E5188 /* MainWindow.xib */; };
 		F50E7EB524FA923B009F165B /* MainWindow-iPad.xib in Resources */ = {isa = PBXBuildFile; fileRef = 000DCD9612B0759700042A5E /* MainWindow-iPad.xib */; };
-		F50E7EB624FA923B009F165B /* Corona3rdPartyLicenses.txt in Resources */ = {isa = PBXBuildFile; fileRef = 004A5F321368DA41003BD9DA /* Corona3rdPartyLicenses.txt */; };
+		F50E7EB624FA923B009F165B /* Solar2D3rdPartyLicenses.txt in Resources */ = {isa = PBXBuildFile; fileRef = 004A5F321368DA41003BD9DA /* Solar2D3rdPartyLicenses.txt */; };
 		F50E7EB824FA923B009F165B /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = A4698837169E642E00EAA645 /* main.mm */; };
 		F50E7EBA24FA923B009F165B /* libobjc.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 000DCED912B0824800042A5E /* libobjc.dylib */; };
 		F522FE8824338E1500E64744 /* AutoLinkModules.m in Sources */ = {isa = PBXBuildFile; fileRef = F5FD0AE02373933C0066F6A6 /* AutoLinkModules.m */; };
@@ -1466,7 +1466,7 @@
 		000DCED912B0824800042A5E /* libobjc.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libobjc.dylib; path = usr/lib/libobjc.dylib; sourceTree = SDKROOT; };
 		002078EE13B51A3C00D575C3 /* Rtt_AppleTextDelegateWrapperObjectHelper.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Rtt_AppleTextDelegateWrapperObjectHelper.h; sourceTree = "<group>"; };
 		002078EF13B51A3C00D575C3 /* Rtt_AppleTextDelegateWrapperObjectHelper.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = Rtt_AppleTextDelegateWrapperObjectHelper.m; sourceTree = "<group>"; };
-		004A5F321368DA41003BD9DA /* Corona3rdPartyLicenses.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = Corona3rdPartyLicenses.txt; path = ../../sdk/dmg/Corona3rdPartyLicenses.txt; sourceTree = "<group>"; };
+		004A5F321368DA41003BD9DA /* Solar2D3rdPartyLicenses.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = Solar2D3rdPartyLicenses.txt; path = ../../sdk/dmg/Solar2D3rdPartyLicenses.txt; sourceTree = "<group>"; };
 		0077B64A14632D4400EEDF75 /* Rtt_AppleInAppStore.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Rtt_AppleInAppStore.h; sourceTree = "<group>"; };
 		0077B64B14632D4400EEDF75 /* Rtt_AppleInAppStore.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; path = Rtt_AppleInAppStore.mm; sourceTree = "<group>"; };
 		0077B64C14632D4400EEDF75 /* Rtt_AppleInAppStoreApple.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Rtt_AppleInAppStoreApple.h; sourceTree = "<group>"; };
@@ -2091,7 +2091,7 @@
 				A4693764169DF23D00723568 /* Info.plist */,
 				000DCD9612B0759700042A5E /* MainWindow-iPad.xib */,
 				28AD733E0D9D9553002E5188 /* MainWindow.xib */,
-				004A5F321368DA41003BD9DA /* Corona3rdPartyLicenses.txt */,
+				004A5F321368DA41003BD9DA /* Solar2D3rdPartyLicenses.txt */,
 			);
 			name = Resources;
 			sourceTree = "<group>";
@@ -3716,7 +3716,7 @@
 				A48B827316D595B600CA01A1 /* CoronaResources.bundle in Resources */,
 				A4693568169D62DA00723568 /* MainWindow.xib in Resources */,
 				A4693569169D62DA00723568 /* MainWindow-iPad.xib in Resources */,
-				A469356B169D62DA00723568 /* Corona3rdPartyLicenses.txt in Resources */,
+				A469356B169D62DA00723568 /* Solar2D3rdPartyLicenses.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -3783,7 +3783,7 @@
 				F50E7EB324FA923B009F165B /* CoronaResources.bundle in Resources */,
 				F50E7EB424FA923B009F165B /* MainWindow.xib in Resources */,
 				F50E7EB524FA923B009F165B /* MainWindow-iPad.xib in Resources */,
-				F50E7EB624FA923B009F165B /* Corona3rdPartyLicenses.txt in Resources */,
+				F50E7EB624FA923B009F165B /* Solar2D3rdPartyLicenses.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

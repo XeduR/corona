@@ -142,7 +142,7 @@ local function setControlParams(args, localTmpDir)
  		s, count = s:gsub('@package', args.applicationName, 1)
  		s, count = s:gsub('@version', args.versionName, 1)
  		s, count = s:gsub('@size', '10000', 1)		-- fixme
- 		s, count = s:gsub('@maintainer', 'Corona Labs corp. <support@coronalabs.com>', 1)
+ 		s, count = s:gsub('@maintainer', 'Solar2D <support@solar2d.com>', 1)
  		s, count = s:gsub('@description', 'This is my app', 1)
  		s = s .. '  ' .. 'description1\n'
  		s = s .. '  ' .. 'description2\n'

@@ -33,8 +33,8 @@ static HKEY GetAppRegistryKey( HKEY hkeyTopLevel )
 {
     WinString strRegKey, strRegProfile;
 #ifdef Rtt_NO_GUI
-	strRegKey.SetUTF8("Ansca Corona");
-	strRegProfile.SetUTF8("Corona Simulator");
+	strRegKey.SetUTF8("Solar2D");
+	strRegProfile.SetUTF8("Simulator");
 #else
 	Rtt_ASSERT( GetWinProperties()->GetRegistryKey() != NULL);
 	Rtt_ASSERT( GetWinProperties()->GetRegistryProfile() != NULL);

@@ -99,7 +99,7 @@ function get_basedir(path)
   return string.match(path, "(.-)([^\\/]-%.?([^%.\\/]*))$")
 end
 
-print("Corona Remote Debugger")
+print("Solar2D Remote Debugger")
 -- Change this to refer to Corona IDE when that's released
 -- print("+---------------------------------------------------------+")
 -- print("|  Corona Editor provides a better debugging experience   |")
@@ -120,11 +120,11 @@ for index, a in pairs(arg) do
 end
 -- print("argc: "..tostring(argc))
 if argc < 2 or arg[1] ~= "--dont-start-simulator" then
-    if arg[0]:find("Corona.Debugger.exe") ~= nil then
-      -- The Windows Corona Debugger automatically launches the simulator.
+    if arg[0]:find("Solar2D.Debugger.exe") ~= nil then
+      -- The Windows Solar2D Debugger automatically launches the simulator.
       -- We don't need to do anything else here.
     else -- Mac
-      simulator = arg[0]:gsub('debugger$', 'Corona Simulator.app/Contents/MacOS/Corona Simulator')
+      simulator = arg[0]:gsub('debugger$', 'Solar2D Simulator.app/Contents/MacOS/Solar2D Simulator')
       cmd = "'".. simulator .."' -debug 1 -singleton 1"
 
       if argc > 1 then
@@ -480,7 +480,7 @@ while true do
 	print("[blank line]          -- repeats last command")
   elseif command == "credits" then
 	print("")
-    print("Corona Debugger")
+    print("Solar2D Debugger")
     print("version 1.1")
 	print("Copyright © 2008-2021 Solar2D. All rights reserved.")
 	print("")

@@ -17,7 +17,7 @@ simulator =
 	screenWidth = 1536,
 	screenHeight = 2048,
 	androidDisplayApproximateDpi = 320, -- xhdpi
-	displayManufacturer = "Corona Labs Inc.",
+	displayManufacturer = "Solar2D",
 	displayName = "GenericAndroidDevice",
 	windowTitleBarName = "Android (xhdpi)",
 }

@@ -30,13 +30,13 @@ end
 
 -- get the numeric value of the "debugBuildProcess" preference or 0 if it's not set (note due to a Lua bug
 -- the value is actually the exit code multiplied by 256)
-local debugBuildProcess = os.execute("exit $(defaults read com.coronalabs.Corona_Simulator debugBuildProcess 2>/dev/null || echo 0)") / 256
+local debugBuildProcess = os.execute("exit $(defaults read com.solar2d.simulator debugBuildProcess 2>/dev/null || echo 0)") / 256
 
 local xcodetoolhelper = nil
 
 -- Read a value from the user's preferences
 local function getPreference( prefName )
-	return captureCommandOutput("defaults read com.coronalabs.Corona_Simulator "..tostring(prefName))
+	return captureCommandOutput("defaults read com.solar2d.simulator "..tostring(prefName))
 end
 
 -- Double quote a string escaping backslashes and any double quotes

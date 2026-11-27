@@ -16,7 +16,7 @@
 # or become unnecessary with future versions of Xcode
 #
 
-DEBUG_BUILD_PROCESS=$(defaults read com.coronalabs.Corona_Simulator debugBuildProcess 2>/dev/null)
+DEBUG_BUILD_PROCESS=$(defaults read com.solar2d.simulator debugBuildProcess 2>/dev/null)
 
 exec 2>&1
 

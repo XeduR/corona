@@ -81,7 +81,7 @@ BOOL CCoronaLiveServerApp::InitInstance()
 	std::unique_ptr<void, decltype(&CloseHandle)> closeMutexHandle(hMutex, CloseHandle);
 	if (hMutex == NULL || GetLastError() == ERROR_ALREADY_EXISTS)
 	{
-		HWND hWnd = FindWindow(_T("CoronaLiveDlgClass"), _T("Corona Live Server"));
+		HWND hWnd = FindWindow(_T("CoronaLiveDlgClass"), _T("Solar2D Live Server"));
 		if (hWnd != NULL)
 		{
 			CString cmd(m_lpCmdLine);
@@ -122,7 +122,7 @@ BOOL CCoronaLiveServerApp::InitInstance()
 	
 	// Standard initialization
 
-	SetRegistryKey(_T("Corona Labs"));
+	SetRegistryKey(_T("Solar2D"));
 
 	CCoronaLiveServerDlg dlg;
 	m_pMainWnd = &dlg;

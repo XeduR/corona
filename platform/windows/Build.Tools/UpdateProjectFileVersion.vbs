@@ -14,7 +14,7 @@ Dim m_revisionNumber
 Dim m_fileSystem
 
 ' Initialize member variables. (The below functions depend on these.)
-m_copyrightString = "Copyright © 2009 - " & Year(Now()) & " Corona Labs Inc."
+m_copyrightString = "Copyright © 2009-" & Year(Now()) & " Corona Labs Inc. and The Solar2D Community"
 m_majorVersion = 1
 m_minorVersion = 0
 m_buildNumber = 0 'DateDiff("d", "01/01/2000", Now())

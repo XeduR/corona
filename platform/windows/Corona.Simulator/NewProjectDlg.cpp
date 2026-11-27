@@ -88,7 +88,7 @@ BOOL CNewProjectDlg::OnInitDialog()
 	result = ::SHGetFolderPathA(NULL, CSIDL_MYDOCUMENTS, NULL, 0, pathName);
 	if (S_OK == result)
 	{
-		strcat_s(pathName, MAX_PATH, "\\Corona Projects");
+		strcat_s(pathName, MAX_PATH, "\\Solar2D Projects");
 		result = ::SHCreateDirectoryExA(NULL, pathName, NULL);
 	}
 

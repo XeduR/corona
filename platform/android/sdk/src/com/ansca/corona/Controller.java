@@ -1260,7 +1260,7 @@ public class Controller {
 				};
 				builder.setTitle("store.* library removed on Android");
 				builder.setMessage("Due to Google removing In-App Billing Version 2 in January 2015, "
-					+ "the Corona store.* library on Android is no longer active.\n\n"
+					+ "the store.* library on Android is no longer active.\n\n"
 					+ "Please migrate to the Google IAP V3 plugin.\n\nSee our IAP Guide for more info.");
 				builder.setPositiveButton(myResourceServices.getResources().getString(android.R.string.ok), null);
 				builder.setNeutralButton("Learn More", clickListener);
@@ -1448,7 +1448,7 @@ public class Controller {
 				Log.i("Corona", "ERROR: " + permissionMissingMessage);
 
 				AlertDialog.Builder builder = createAlertDialogBuilder(context);
-				builder.setTitle("Corona: Developer Error");
+				builder.setTitle("Solar2D: Developer Error");
 				builder.setMessage(permissionMissingMessage);
 				builder.setPositiveButton(myResourceServices.getResources().getString(android.R.string.ok), null);
 				builder.show();
@@ -1488,7 +1488,7 @@ public class Controller {
 
 				Log.i("Corona", "ERROR: " + permissionGroupMissingMessage);
 
-				builder.setTitle("Corona: Developer Error");
+				builder.setTitle("Solar2D: Developer Error");
 				builder.setMessage(permissionGroupMissingMessage);
 				builder.setPositiveButton(myResourceServices.getResources().getString(android.R.string.ok), null);
 				builder.setNegativeButton("Learn More", learnMoreClickListener);
@@ -1518,7 +1518,7 @@ public class Controller {
 				Log.i("Corona", "ERROR: " + message);
 
 				AlertDialog.Builder builder = createAlertDialogBuilder(context);
-				builder.setTitle("Corona: Developer Error");
+				builder.setTitle("Solar2D: Developer Error");
 				builder.setMessage(message);
 				builder.setPositiveButton(myResourceServices.getResources().getString(android.R.string.ok), null);
 				builder.show();

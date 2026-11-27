@@ -16,6 +16,9 @@
     <ResourceCompile Include="Corona.Debugger.rc" />
   </ItemGroup>
   <ItemGroup>
+    <Image Include="res\Corona.Debugger.ico" />
+  </ItemGroup>
+  <ItemGroup>
     <Filter Include="external">
       <UniqueIdentifier>{d809ce37-b6fc-49f8-899b-1cc7cfb2aabd}</UniqueIdentifier>
     </Filter>

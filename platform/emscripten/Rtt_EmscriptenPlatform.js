@@ -18,7 +18,7 @@ var platformLibrary =
 
 	jsOpenURL: function (_url) {
 		var url = UTF8ToString(_url);
-		var win = window.open(url, 'Corona Labs');
+		var win = window.open(url, 'Solar2D');
 		if (win) {
 			//Browser has allowed it to be opened
 			win.focus();

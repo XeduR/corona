@@ -8,7 +8,7 @@ then
     sort < "${ANDROID_HOME}/licenses/android-sdk-license.bak" | uniq > "${ANDROID_HOME}/licenses/android-sdk-license"
     rm "${ANDROID_HOME}/licenses/android-sdk-license.bak"
 else
-    mkdir -p "${HOME}/Library/Application Support/Corona/Android Build/sdk/licenses"
-    cp ../sdk/licenses/android-sdk-license "${HOME}/Library/Application Support/Corona/Android Build/sdk/licenses/"
-    echo "sdk.dir=${HOME}/Library/Application Support/Corona/Android Build/sdk" > local.properties
+    mkdir -p "${HOME}/Library/Application Support/Solar2D/Android Build/sdk/licenses"
+    cp ../sdk/licenses/android-sdk-license "${HOME}/Library/Application Support/Solar2D/Android Build/sdk/licenses/"
+    echo "sdk.dir=${HOME}/Library/Application Support/Solar2D/Android Build/sdk" > local.properties
 fi

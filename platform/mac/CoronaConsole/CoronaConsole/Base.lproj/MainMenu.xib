@@ -16,11 +16,11 @@
         <customObject id="YLy-65-1bz" customClass="NSFontManager"/>
         <menu title="Main Menu" systemMenu="main" id="AYu-sK-qS6">
             <items>
-                <menuItem title="CoronaConsole" id="1Xt-HY-uBw">
+                <menuItem title="Solar2DConsole" id="1Xt-HY-uBw">
                     <modifierMask key="keyEquivalentModifierMask"/>
-                    <menu key="submenu" title="CoronaConsole" systemMenu="apple" id="uQy-DD-JDr">
+                    <menu key="submenu" title="Solar2DConsole" systemMenu="apple" id="uQy-DD-JDr">
                         <items>
-                            <menuItem title="About CoronaConsole" id="5kV-Vb-QxS">
+                            <menuItem title="About Solar2DConsole" id="5kV-Vb-QxS">
                                 <modifierMask key="keyEquivalentModifierMask"/>
                                 <connections>
                                     <action selector="orderFrontStandardAboutPanel:" target="-1" id="Exp-CZ-Vem"/>
@@ -32,7 +32,7 @@
                                 <menu key="submenu" title="Services" systemMenu="services" id="hz9-B4-Xy5"/>
                             </menuItem>
                             <menuItem isSeparatorItem="YES" id="4je-JR-u6R"/>
-                            <menuItem title="Hide CoronaConsole" keyEquivalent="h" id="Olw-nP-bQN">
+                            <menuItem title="Hide Solar2DConsole" keyEquivalent="h" id="Olw-nP-bQN">
                                 <connections>
                                     <action selector="hide:" target="-1" id="PnN-Uc-m68"/>
                                 </connections>

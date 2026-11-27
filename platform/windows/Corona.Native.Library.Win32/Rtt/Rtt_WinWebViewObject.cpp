@@ -66,7 +66,7 @@ bool WinWebViewObject::Initialize()
 	// Set up a registry path used to store custom Internet Explorer settings exclusive to this app.
 	// This allows our WebBrowser control to override default IE settings.
 	std::wstring registryPath = GetRuntimeEnvironment().GetRegistryPathWithoutHive();
-	registryPath += L"\\corona\\Internet Explorer";
+	registryPath += L"\\Solar2D\\Internet Explorer";
 
 	// Create and configure the native Win32 web browser control this object will manage.
 	Interop::UI::WebBrowser::CreationSettings settings{};

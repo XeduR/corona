@@ -1321,7 +1321,7 @@ ApplePlatform::PushSystemInfo( lua_State *L, const char *key ) const
     else if ( Rtt_StringCompare( key, "bundleID" ) == 0 )
     {
 #ifdef Rtt_AUTHORING_SIMULATOR
-        const char * bundleId = "com.coronalabs.NewApp";
+        const char * bundleId = "com.solar2d.NewApp";
 #else
         const char * bundleId = [[[NSBundle mainBundle] bundleIdentifier] UTF8String];
 #endif

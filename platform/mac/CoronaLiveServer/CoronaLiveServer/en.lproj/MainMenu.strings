@@ -8,8 +8,8 @@
 /* Class = "NSMenu"; title = "File"; ObjectID = "3tv-9T-jl2"; */
 "3tv-9T-jl2.title" = "File";
 
-/* Class = "NSMenuItem"; title = "Corona Live Server"; ObjectID = "4Rl-Oz-Vlu"; */
-"4Rl-Oz-Vlu.title" = "Corona Live Server";
+/* Class = "NSMenuItem"; title = "Solar2D Live Server"; ObjectID = "4Rl-Oz-Vlu"; */
+"4Rl-Oz-Vlu.title" = "Solar2D Live Server";
 
 /* Class = "NSMenuItem"; title = "Minimize"; ObjectID = "4e0-Sa-NMa"; */
 "4e0-Sa-NMa.title" = "Minimize";
@@ -32,8 +32,8 @@
 /* Class = "NSTextFieldCell"; title = "Text Cell"; ObjectID = "ILb-lt-iR3"; */
 "ILb-lt-iR3.title" = "Text Cell";
 
-/* Class = "NSMenuItem"; title = "About Corona Live Server"; ObjectID = "LAF-zX-yrz"; */
-"LAF-zX-yrz.title" = "About Corona Live Server";
+/* Class = "NSMenuItem"; title = "About Solar2D Live Server"; ObjectID = "LAF-zX-yrz"; */
+"LAF-zX-yrz.title" = "About Solar2D Live Server";
 
 /* Class = "NSMenuItem"; title = "Clear Menu"; ObjectID = "MOR-oo-fq9"; */
 "MOR-oo-fq9.title" = "Clear Menu";
@@ -59,11 +59,11 @@
 /* Class = "NSMenuItem"; title = "Zoom"; ObjectID = "VYe-Px-m1d"; */
 "VYe-Px-m1d.title" = "Zoom";
 
-/* Class = "NSMenu"; title = "Corona Live Server"; ObjectID = "WpB-3z-1Di"; */
-"WpB-3z-1Di.title" = "Corona Live Server";
+/* Class = "NSMenu"; title = "Solar2D Live Server"; ObjectID = "WpB-3z-1Di"; */
+"WpB-3z-1Di.title" = "Solar2D Live Server";
 
-/* Class = "NSMenuItem"; title = "Quit Corona Live Server"; ObjectID = "a8W-EK-S8q"; */
-"a8W-EK-S8q.title" = "Quit Corona Live Server";
+/* Class = "NSMenuItem"; title = "Quit Solar2D Live Server"; ObjectID = "a8W-EK-S8q"; */
+"a8W-EK-S8q.title" = "Quit Solar2D Live Server";
 
 /* Class = "NSMenuItem"; title = "Bring All to Front"; ObjectID = "aa7-Jj-ffS"; */
 "aa7-Jj-ffS.title" = "Bring All to Front";

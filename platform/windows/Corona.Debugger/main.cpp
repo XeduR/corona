@@ -300,7 +300,7 @@ int wmain( int argc, const wchar_t *argv[], wchar_t *envp[] )
 	wchar_t utf16Buffer[MAX_BUFFER_LENGTH];
 
 	// Fetch an absolute path to this application.
-	// We'll use this path to find the Corona Simulator executable.
+	// We'll use this path to find the Solar2D Simulator executable.
 	std::wstring applicationPath;
 	auto result = ::GetModuleFileNameW(NULL, utf16Buffer, MAX_BUFFER_LENGTH);
 	if (result > 0)
@@ -322,7 +322,7 @@ int wmain( int argc, const wchar_t *argv[], wchar_t *envp[] )
 	}
 	if (applicationPath.empty())
 	{
-		fprintf(stderr, "Failed to acquire Corona Simulator path.\r\n");
+		fprintf(stderr, "Failed to acquire Solar2D Simulator path.\r\n");
 		return EXIT_FAILURE;
 	}
 
@@ -352,7 +352,7 @@ int wmain( int argc, const wchar_t *argv[], wchar_t *envp[] )
 		// Do not continue if argument doesn't reference a file or directory.
 		if (mainLuaFilePath.empty() || !::PathFileExistsW(mainLuaFilePath.c_str()))
 		{
-			_fwprintf_p(stderr, L"Command line argument must reference a Corona project directory or \"main.lua\" file.");
+			_fwprintf_p(stderr, L"Command line argument must reference a Solar2D project directory or \"main.lua\" file.");
 			return EXIT_FAILURE;
 		}
 	}
@@ -361,7 +361,7 @@ int wmain( int argc, const wchar_t *argv[], wchar_t *envp[] )
 	std::wstring commandLineString;
 	commandLineString = L'\"';
 	commandLineString += applicationPath.c_str();
-	commandLineString += L"Corona Simulator.exe\" -debug -singleton -no-console";
+	commandLineString += L"Solar2D Simulator.exe\" -debug -singleton -no-console";
 	if (!mainLuaFilePath.empty())
 	{
 		commandLineString += L" \"";
@@ -399,7 +399,7 @@ int wmain( int argc, const wchar_t *argv[], wchar_t *envp[] )
 			0, nullptr, nullptr, &startupInfo, &processInfo);
 	if (!wasProcessStarted)
 	{
-		fprintf(stderr, "Failed to startup Corona Simulator at location...\r\n   ");
+		fprintf(stderr, "Failed to startup Solar2D Simulator at location...\r\n   ");
 		_fwprintf_p(stderr, applicationPath.c_str());
 		return EXIT_FAILURE;
 	}

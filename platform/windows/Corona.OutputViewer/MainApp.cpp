@@ -101,7 +101,7 @@ BOOL MainApp::InitInstance()
 	EnableTaskbarInteraction(FALSE);
 
 	// Set the registry key that MFC will use to auto-save/restore the last window and panel positions to.
-	SetRegistryKey(_T("Corona Labs\\Corona SDK"));
+	SetRegistryKey(_T("Solar2D"));
 
 	// Initialize MFC's right-click menu, keyboard, and tooltip managers.
 	InitContextMenuManager();
@@ -215,7 +215,7 @@ BOOL MainApp::InitInstance()
 				}
 
 				// Was a custom window name provided?
-				// Note: The Corona Simulator sets this to "Corona Simulator Console".
+				// Note: The Solar2D Simulator sets this to "Solar2D Simulator Console".
 				const wchar_t kWindowNameSwitch[] = L"/windowname:";
 				const size_t kWindowNameSwitchLength = wcslen(kWindowNameSwitch);
 				if (lowercaseArgumentString.length() >= kWindowNameSwitchLength)

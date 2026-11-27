@@ -59,7 +59,7 @@ c:\cygwin\bin\sed.exe -i.bak -r -e "s/^#define[[:space:]]*Rtt_BUILD_YEAR[[:space
 c:\cygwin\bin\sed.exe -i.bak -r -e "s/^#define[[:space:]]*Rtt_BUILD_MONTH[[:space:]]*[[:digit:]]*$/#define Rtt_BUILD_MONTH %MONTH%/" "%WORKSPACE%\librtt\Core\Rtt_Version.h"
 c:\cygwin\bin\sed.exe -i.bak -r -e "s/^#define[[:space:]]*Rtt_BUILD_DAY[[:space:]]*[[:digit:]]*$/#define Rtt_BUILD_DAY %DAY%/" "%WORKSPACE%\librtt\Core\Rtt_Version.h"
 
-echo Building Corona.
+echo Building Solar2D.
 if daily==%Release% (
 	if defined CUSTOM_ID ( echo customBuildId="%CUSTOM_ID%" >> "%WORKSPACE%\platform\resources\AppSettings.lua" )
 	if defined S3_BUCKET ( echo buildBucket="%S3_BUCKET%" >> "%WORKSPACE%\platform\resources\AppSettings.lua" )
@@ -68,8 +68,8 @@ cd "%WORKSPACE%\platform\windows"
 call "%VS120COMNTOOLS%vsvars32.bat"
 devenv "Corona.SDK.sln" /rebuild "Release|x86"
 if release==%Release% (
-	rename ".\Bin\Corona.SDK.Installer\Corona.msi" "Corona-%YEAR%.%BUILD_NUMBER%-Release.msi"
+	rename ".\Bin\Corona.SDK.Installer\Solar2D.msi" "Solar2D-%YEAR%.%BUILD_NUMBER%-Release.msi"
 )
 if daily==%Release% (
-	rename ".\Bin\Corona.SDK.Installer\Corona.msi" "Corona-%YEAR%.%BUILD_NUMBER%.msi"
+	rename ".\Bin\Corona.SDK.Installer\Solar2D.msi" "Solar2D-%YEAR%.%BUILD_NUMBER%.msi"
 )

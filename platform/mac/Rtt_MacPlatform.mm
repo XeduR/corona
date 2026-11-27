@@ -340,7 +340,7 @@ GetLibraryPath( NSString *folderName )
 	NSString *appSupportPath = [appSupportURL path];
 
 #if Rtt_AUTHORING_SIMULATOR
-	NSString *coronaSupportPath = [appSupportPath stringByAppendingPathComponent:@"Corona Simulator"];
+	NSString *coronaSupportPath = [appSupportPath stringByAppendingPathComponent:@"Solar2D Simulator"];
 
 	return [coronaSupportPath stringByAppendingPathComponent:folderName];
 #else
@@ -354,7 +354,7 @@ GetLibraryPath( NSString *folderName )
         {
             // Put app sandboxes in the same place as the Simulator if we're running as CoronaShell
             
-            NSString *coronaSupportPath = [appSupportPath stringByAppendingPathComponent:@"Corona Simulator"];
+            NSString *coronaSupportPath = [appSupportPath stringByAppendingPathComponent:@"Solar2D Simulator"];
             
             return [coronaSupportPath stringByAppendingPathComponent:folderName];
         }
@@ -960,7 +960,7 @@ MacPlatform::SetIdleTimer( bool enabled ) const
 #endif
 
 		//  NOTE: IOPMAssertionCreateWithName limits the string to 128 characters.
-		CFStringRef reasonForActivity= CFSTR("CoronaSDK app running");
+		CFStringRef reasonForActivity= CFSTR("Solar2D app running");
 		IOPMAssertionID assertionID;
 
 		IOReturn result = IOPMAssertionCreateWithName(kIOPMAssertPreventUserIdleDisplaySleep,
@@ -1511,13 +1511,13 @@ MacPlatform::PathForPluginsFile( const char *filename ) const
 			// the server will tell you the mod date. If the local plugin predates it, then we
 			// grab the new plugin.
 
-			// '~/Library/Application Support/Corona/Simulator/Plugins/'
+			// '~/Library/Application Support/Solar2D/Simulator/Plugins/'
 			NSString *appName = [[[NSBundle mainBundle] infoDictionary] objectForKey:(NSString *)kCFBundleNameKey];
 
-			if ([appName isEqualTo:@"Corona Simulator"] || [appName isEqualTo:@"CoronaShell"])
+			if ([appName isEqualTo:@"Solar2D Simulator"] || [appName isEqualTo:@"CoronaShell"])
 			{
-				// Corona Simulator and CoronaShell find plugins in the same place
-				baseDir = [baseDir stringByAppendingPathComponent:@"Corona"];
+				// Solar2D Simulator and CoronaShell find plugins in the same place
+				baseDir = [baseDir stringByAppendingPathComponent:@"Solar2D"];
 				baseDir = [baseDir stringByAppendingPathComponent:@"Simulator"];
 				baseDir = PathForDir( "Plugins", baseDir, true );
 			}
@@ -1739,9 +1739,9 @@ MacPlatform::RuntimeErrorNotification( const char *errorType, const char *messag
 			}
 
 #ifdef Rtt_AUTHORING_SIMULATOR
-			const char *platformName = "Corona Simulator";
+			const char *platformName = "Solar2D Simulator";
 #else
-			const char *platformName = "CoronaSDK";
+			const char *platformName = "Solar2D";
 #endif
 
 			[alert setMessageText:[NSString stringWithFormat:@"%s %s", platformName, errorType]];
@@ -2254,7 +2254,7 @@ MacPlatformServices::Platform() const
 	return fPlatform;
 }
 
-#define Rtt_CORONA_DOMAIN "com.coronalabs.Corona_Simulator"
+#define Rtt_CORONA_DOMAIN "com.solar2d.simulator"
 static const char kCoronaDomainUTF8[] = Rtt_CORONA_DOMAIN;
 #undef Rtt_CORONA_DOMAIN
 

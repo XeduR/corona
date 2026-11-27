@@ -736,7 +736,7 @@ SetLaunchArgs( UIApplication *application, NSDictionary *launchOptions, Rtt::Run
 	view.launchDelegate = self;
     if ([self runView:view withPath:nil parameters:nil] != (NSInteger)Rtt::Runtime::kSuccess)
     {
-        NSLog(@"CoronaSDK: Failed to initialize Corona runtime");
+        NSLog(@"Solar2D: Failed to initialize Solar2D runtime");
     }
 }
 

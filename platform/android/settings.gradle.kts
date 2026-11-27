@@ -12,7 +12,7 @@ buildscript {
     }
 }
 
-rootProject.name = "Corona Android"
+rootProject.name = "Solar2D Android"
 include(":App")
 project(":App").projectDir = file("app")
 

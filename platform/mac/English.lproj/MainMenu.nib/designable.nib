@@ -18,10 +18,10 @@
         </customObject>
         <menu title="MainMenu" systemMenu="main" id="29" userLabel="MainMenu">
             <items>
-                <menuItem title="Corona Simulator" id="56">
-                    <menu key="submenu" title="Corona Simulator" systemMenu="apple" id="57">
+                <menuItem title="Solar2D Simulator" id="56">
+                    <menu key="submenu" title="Solar2D Simulator" systemMenu="apple" id="57">
                         <items>
-                            <menuItem title="About Corona Simulator" id="58">
+                            <menuItem title="About Solar2D Simulator" id="58">
                                 <modifierMask key="keyEquivalentModifierMask"/>
                                 <connections>
                                     <action selector="orderFrontStandardAboutPanel:" target="207" id="407"/>
@@ -38,7 +38,7 @@
                             <menuItem isSeparatorItem="YES" id="143">
                                 <modifierMask key="keyEquivalentModifierMask" command="YES"/>
                             </menuItem>
-                            <menuItem title="Corona Live Server" id="naQ-B2-NgQ">
+                            <menuItem title="Solar2D Live Server" id="naQ-B2-NgQ">
                                 <modifierMask key="keyEquivalentModifierMask"/>
                                 <connections>
                                     <action selector="showLiveServer:" target="207" id="G3K-np-3aK"/>
@@ -50,7 +50,7 @@
                             <menuItem isSeparatorItem="YES" id="144">
                                 <modifierMask key="keyEquivalentModifierMask" command="YES"/>
                             </menuItem>
-                            <menuItem title="Hide Corona Simulator" keyEquivalent="h" id="134">
+                            <menuItem title="Hide Solar2D Simulator" keyEquivalent="h" id="134">
                                 <connections>
                                     <action selector="hide:" target="-2" id="152"/>
                                 </connections>
@@ -69,7 +69,7 @@
                             <menuItem isSeparatorItem="YES" id="149">
                                 <modifierMask key="keyEquivalentModifierMask" command="YES"/>
                             </menuItem>
-                            <menuItem title="Quit Corona Simulator" keyEquivalent="q" id="136">
+                            <menuItem title="Quit Solar2D Simulator" keyEquivalent="q" id="136">
                                 <connections>
                                     <action selector="terminate:" target="-2" id="139"/>
                                 </connections>
@@ -391,7 +391,7 @@
                 <menuItem title="Help" id="103">
                     <menu key="submenu" title="Help" id="106">
                         <items>
-                            <menuItem title="Corona Simulator Help" keyEquivalent="?" id="111">
+                            <menuItem title="Solar2D Simulator Help" keyEquivalent="?" id="111">
                                 <connections>
                                     <action selector="showHelp:" target="207" id="410"/>
                                 </connections>
@@ -406,7 +406,7 @@
         <userDefaultsController representsSharedInstance="YES" id="215" userLabel="Shared User Defaults Controller"/>
         <menu id="uzw-Ab-Ntb" userLabel="Dock">
             <items>
-                <menuItem title="Corona Live Server" id="k1t-eG-pot">
+                <menuItem title="Solar2D Live Server" id="k1t-eG-pot">
                     <modifierMask key="keyEquivalentModifierMask"/>
                     <connections>
                         <action selector="showLiveServer:" target="207" id="jSu-ai-EVV"/>

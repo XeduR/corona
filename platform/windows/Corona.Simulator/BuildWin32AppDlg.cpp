@@ -462,7 +462,7 @@ void CBuildWin32AppDlg::OnOK()
 			MessageBoxW(L"Failed to create temp directory for build.", title, MB_OK | MB_ICONWARNING);
 			return;
 		}
-		wcscat_s(utf16TempDirectoryPath, kBufferSize, L"Corona Labs\\Win32 Build XXXXXX");
+		wcscat_s(utf16TempDirectoryPath, kBufferSize, L"Solar2D\\Win32 Build XXXXXX");
 		_wmktemp_s(utf16TempDirectoryPath, wcslen(utf16TempDirectoryPath) + 1);
 		tempDirectoryPath.SetUTF16(utf16TempDirectoryPath);
 	}
@@ -516,9 +516,9 @@ void CBuildWin32AppDlg::OnOK()
 		{
 			case 0:
 			{
-				// Run the built app via the Corona Console.
+				// Run the built app via the Solar2D Console.
 				WinString outputViewerFilePath(((CSimulatorApp*)::AfxGetApp())->GetApplicationDir());
-				outputViewerFilePath.Append(L"\\Corona.Console.exe");
+				outputViewerFilePath.Append(L"\\Solar2D.Console.exe");
 				WinString commandLineArguments;
 				commandLineArguments.Append(L"/command:run \"");
 				commandLineArguments.Append(win32DestinationDirectoryPath.GetUTF16());

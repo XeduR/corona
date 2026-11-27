@@ -651,7 +651,7 @@ void MainFrame::OnFileOpen()
 	// Fetch the user's previous "Open File" directory path.
 	CString directoryPath = AfxGetApp()->GetProfileString(MainApp::kSettingsRegistrySectionName, kRegistryEntryName);
 
-	// Default to the "Documents\Corona Built Apps" directory if a previous path was not found or was invalid.
+	// Default to the "Documents\Solar2D Built Apps" directory if a previous path was not found or was invalid.
 	if (!directoryPath.IsEmpty() && !::PathIsDirectory(directoryPath))
 	{
 		directoryPath.Empty();
@@ -662,7 +662,7 @@ void MainFrame::OnFileOpen()
 		::SHGetFolderPath(nullptr, CSIDL_MYDOCUMENTS, nullptr, 0, directoryPath.GetBuffer(MAX_PATH));
 		directoryPath.ReleaseBuffer();
 
-		// Next, attempt to deafult to the "Corona Built Apps" directory if it exists.
+		// Next, attempt to default to the "Solar2D Built Apps" directory if it exists.
 		// If not, then we'll use the above "Documents" directory instead.
 		CString coronaBuiltAppsDirectoryPath = directoryPath;
 		auto lastCharacter = coronaBuiltAppsDirectoryPath.GetAt(directoryPath.GetLength() - 1);
@@ -670,7 +670,7 @@ void MainFrame::OnFileOpen()
 		{
 			coronaBuiltAppsDirectoryPath.Append(_T("\\"));
 		}
-		coronaBuiltAppsDirectoryPath.Append(_T("Corona Built Apps"));
+		coronaBuiltAppsDirectoryPath.Append(_T("Solar2D Built Apps"));
 		if (::PathIsDirectory(coronaBuiltAppsDirectoryPath))
 		{
 			directoryPath = coronaBuiltAppsDirectoryPath;
@@ -1058,14 +1058,14 @@ void MainFrame::OnAppAbout()
 {
 	// Display an "About" dialog showing version and copyright information.
 	WinString message;
-	message.Append(L"Corona Console\n\n");
+	message.Append(L"Solar2D Console\n\n");
 	message.Append(L"Build: ");
 	message.Append(Rtt_MACRO_TO_STRING(Rtt_BUILD_REVISION));
 	message.Append(L" (");
 	message.Append(Rtt_STRING_BUILD_DATE);
 	message.Append(L")\r\n\r\n");
 	message.Append(Interop::ApplicationServices::GetCopyrightString());
-	MessageBoxW(message.GetUTF16(), L"About Corona Console", MB_ICONINFORMATION | MB_OK);
+	MessageBoxW(message.GetUTF16(), L"About Solar2D Console", MB_ICONINFORMATION | MB_OK);
 }
 
 void MainFrame::OnHelp()

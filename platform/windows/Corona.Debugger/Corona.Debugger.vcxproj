@@ -41,6 +41,9 @@
     <ResourceCompile Include="Corona.Debugger.rc" />
   </ItemGroup>
   <ItemGroup>
+    <Image Include="res\Corona.Debugger.ico" />
+  </ItemGroup>
+  <ItemGroup>
     <LuaToCpp Include="..\..\..\external\remdebug-1.0\src\controller.lua" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
@@ -93,16 +96,19 @@
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <LinkIncremental>true</LinkIncremental>
     <OutDir>$(SolutionDir)Bin\Corona\</OutDir>
+    <TargetName>Solar2D.Debugger</TargetName>
     <ExtensionsToDeleteOnClean>*.lu;$(ExtensionsToDeleteOnClean)</ExtensionsToDeleteOnClean>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
     <LinkIncremental>false</LinkIncremental>
     <OutDir>$(SolutionDir)Bin\Corona\</OutDir>
+    <TargetName>Solar2D.Debugger</TargetName>
     <ExtensionsToDeleteOnClean>*.lu;$(ExtensionsToDeleteOnClean)</ExtensionsToDeleteOnClean>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='PreRelease|Win32'">
     <LinkIncremental>true</LinkIncremental>
     <OutDir>$(SolutionDir)Bin\Corona\</OutDir>
+    <TargetName>Solar2D.Debugger</TargetName>
     <ExtensionsToDeleteOnClean>*.lu;$(ExtensionsToDeleteOnClean)</ExtensionsToDeleteOnClean>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">

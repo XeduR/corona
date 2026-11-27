@@ -9,7 +9,7 @@
 
 // All functions start with "app" by convention - not sure why, it was that way when I
 // took it over.
-// These are functions that are compiled in with Corona Simulator.exe
+// These are functions that are compiled in with Solar2D Simulator.exe
 // CoronaDll\corona.cpp, .h contain functions exported from that DLL.
 
 #include "stdafx.h"
@@ -174,7 +174,7 @@ CBuildResult appAndroidBuild(
 		params.SetWindowsNonAsciiUser(true);
 	}
 
-    TCHAR *sCompanyName = _T("Corona Labs");
+    TCHAR *sCompanyName = _T("Solar2D");
     _tcsncpy_s(TempPath + tempBaseLen, MAX_PATH - tempBaseLen, sCompanyName, _tcslen(sCompanyName));
     TempPath[ _tcslen( TempPath ) ] = '\0';  // ensure null-termination
 	WinString strTempDir;
@@ -278,7 +278,7 @@ CBuildResult appWebBuild(
 	// Get Windows temp directory
 	TCHAR TempPath[MAX_PATH];
 	GetTempPath(MAX_PATH, TempPath);  // ends in '\\'
-	TCHAR *sCompanyName = _T("Corona Labs");
+	TCHAR *sCompanyName = _T("Solar2D");
 	_tcsncpy_s( TempPath + _tcslen( TempPath ), (MAX_PATH - _tcslen( TempPath )), sCompanyName, _tcslen( sCompanyName ) );
 	TempPath[ _tcslen( TempPath ) ] = '\0';  // ensure null-termination
 	WinString strTempDir;
@@ -374,7 +374,7 @@ CBuildResult appLinuxBuild(
 	// Get Windows temp directory
 	TCHAR TempPath[MAX_PATH];
 	GetTempPath(MAX_PATH, TempPath);  // ends in '\\'
-	TCHAR *sCompanyName = _T("Corona Labs");
+	TCHAR *sCompanyName = _T("Solar2D");
 	_tcsncpy_s( TempPath + _tcslen( TempPath ), (MAX_PATH - _tcslen( TempPath )), sCompanyName, _tcslen( sCompanyName ) );
 	TempPath[ _tcslen( TempPath ) ] = '\0';  // ensure null-termination
 	WinString strTempDir;
@@ -471,7 +471,7 @@ CBuildResult appNxSBuild(
 	// Get Windows temp directory
 	TCHAR TempPath[MAX_PATH];
 	GetTempPath(MAX_PATH, TempPath);  // ends in '\\'
-	TCHAR* sCompanyName = _T("Corona Labs");
+	TCHAR* sCompanyName = _T("Solar2D");
 	_tcsncpy_s(TempPath + _tcslen(TempPath), (MAX_PATH - _tcslen(TempPath)), sCompanyName, _tcslen(sCompanyName));
 	TempPath[_tcslen(TempPath)] = '\0';  // ensure null-termination
 	WinString strTempDir;

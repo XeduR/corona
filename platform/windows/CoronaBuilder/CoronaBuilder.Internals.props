@@ -21,7 +21,7 @@ if $(ConfigurationName) == Release (
    call "$(SolutionDir)Build.Tools\CoronaLabsInc.Sign.bat" "$(TargetPath)"
 )
 
-REM copy "..\..\..\sdk\dmg\Corona3rdPartyLicenses.txt" "$(OutDir)" /Y
+REM copy "..\..\..\sdk\dmg\Solar2D3rdPartyLicenses.txt" "$(OutDir)" /Y
 </Command>
     </PostBuildEvent>
     <Link>

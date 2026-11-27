@@ -119,14 +119,14 @@ CoronaTaskDialogHandler::ShowResult CoronaTaskDialogHandler::ShowUsing(
 	if (!settings.RuntimeEnvironmentPointer)
 	{
 		Rtt_ASSERT(0);
-		return ShowResult::FailedWith(L"Cannot display a native alert without a Corona runtime reference.");
+		return ShowResult::FailedWith(L"Cannot display a native alert without a Solar2D runtime reference.");
 	}
 
 	// Do not continue if the Corona runtime is being terminated.
 	auto runtimeState = settings.RuntimeEnvironmentPointer->GetRuntimeState();
 	if ((RuntimeState::kTerminating == runtimeState) || (RuntimeState::kTerminated == runtimeState))
 	{
-		return ShowResult::FailedWith(L"Cannot display a native alert while the Corona runtime is terminating.");
+		return ShowResult::FailedWith(L"Cannot display a native alert while the Solar2D runtime is terminating.");
 	}
 
 	// Create a new handler to manage the dialog to be shown down below.

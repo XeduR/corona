@@ -24,7 +24,7 @@
 
 /* Begin PBXFileReference section */
 		F50D47C81D9B61EC00679E57 /* libevent_pthreads.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = libevent_pthreads.a; path = libs/lib/libevent_pthreads.a; sourceTree = "<group>"; };
-		F511E5D31D81DDCC0084406E /* Corona Live Server.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Corona Live Server.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		F511E5D31D81DDCC0084406E /* Solar2D Live Server.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Solar2D Live Server.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		F511E5D61D81DDCC0084406E /* AppDelegate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AppDelegate.h; sourceTree = "<group>"; };
 		F511E5D71D81DDCC0084406E /* AppDelegate.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = AppDelegate.m; sourceTree = "<group>"; };
 		F511E5DA1D81DDCC0084406E /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
@@ -74,7 +74,7 @@
 		F511E5D41D81DDCC0084406E /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				F511E5D31D81DDCC0084406E /* Corona Live Server.app */,
+				F511E5D31D81DDCC0084406E /* Solar2D Live Server.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -143,7 +143,7 @@
 			);
 			name = CoronaLiveServer;
 			productName = CoronaLiveServer;
-			productReference = F511E5D31D81DDCC0084406E /* Corona Live Server.app */;
+			productReference = F511E5D31D81DDCC0084406E /* Solar2D Live Server.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -337,8 +337,8 @@
 					"$(PROJECT_DIR)/../../../external/live-libs/mac/lib/",
 					"$(SDKROOT)/usr/lib/system",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.coronalabs.CoronaLiveServer;
-				PRODUCT_NAME = "Corona Live Server";
+				PRODUCT_BUNDLE_IDENTIFIER = com.solar2d.liveserver;
+				PRODUCT_NAME = "Solar2D Live Server";
 			};
 			name = Debug;
 		};
@@ -355,8 +355,8 @@
 					"$(PROJECT_DIR)/../../../external/live-libs/mac/lib/",
 					"$(SDKROOT)/usr/lib/system",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.coronalabs.CoronaLiveServer;
-				PRODUCT_NAME = "Corona Live Server";
+				PRODUCT_BUNDLE_IDENTIFIER = com.solar2d.liveserver;
+				PRODUCT_NAME = "Solar2D Live Server";
 			};
 			name = Release;
 		};

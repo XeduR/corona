@@ -6,6 +6,7 @@
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup>
     <OutDir>$(SolutionDir)Bin\Corona\</OutDir>
+    <TargetName>Solar2D.Shell</TargetName>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>

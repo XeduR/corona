@@ -272,7 +272,7 @@ using namespace Rtt;
 	{
 		[self logEvent:@"build-succeeded"];
 		
-		[appDelegate notifyWithTitle:@"Corona Simulator"
+		[appDelegate notifyWithTitle:@"Solar2D Simulator"
 										 description:[NSString stringWithFormat:@"LINUX build of \"%@\" complete", self.appName]
 												iconData:nil];
 												
@@ -291,7 +291,7 @@ using namespace Rtt;
 		
 		NSString *msg = @"";
 		
-		[appDelegate notifyWithTitle:@"Corona Simulator"
+		[appDelegate notifyWithTitle:@"Solar2D Simulator"
 										 description:[NSString stringWithFormat:@"Error building \"%@\" for Linux", self.appName]
 												iconData:nil];
 		

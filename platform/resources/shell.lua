@@ -350,7 +350,7 @@ function PluginSync:UpdateClientCatalog()
 		f:write( content )
 		f:close()
 	else
-		local message = "Error updating Corona's plugin catalog."
+		local message = "Error updating Solar2D's plugin catalog."
 		if ( type( ioErrorMessage ) == "string" ) and ( string.len( ioErrorMessage ) > 0 ) then
 			message = message .. "\nReason:   " .. ioErrorMessage
 		end

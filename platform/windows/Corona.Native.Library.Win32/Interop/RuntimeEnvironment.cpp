@@ -108,7 +108,7 @@ RuntimeEnvironment::RuntimeEnvironment(const RuntimeEnvironment::CreationSetting
 				if (dynamic_cast<UI::RenderSurfaceControl*>(componentPointer) != nullptr)
 				{
 					throw std::runtime_error(
-								"There is another Corona runtime already referencing the given window handle.");
+								"There is another Solar2D runtime already referencing the given window handle.");
 				}
 			}
 		}
@@ -180,11 +180,11 @@ RuntimeEnvironment::RuntimeEnvironment(const RuntimeEnvironment::CreationSetting
 		stringStream << L"Software";
 		if (ApplicationServices::IsCoronaSdkApp())
 		{
-			// Simulated apps are sandboxed under the "Corona Simulator" registry tree.
+			// Simulated apps are sandboxed under the "Simulator" registry tree.
 			stringStream << L'\\';
-			stringStream << Storage::RegistryStoredPreferences::kAnscaCoronaKeyName;
+			stringStream << Storage::RegistryStoredPreferences::kSolar2DKeyName;
 			stringStream << L'\\';
-			stringStream << Storage::RegistryStoredPreferences::kCoronaSimulatorKeyName;
+			stringStream << Storage::RegistryStoredPreferences::kSimulatorKeyName;
 			stringStream << L'\\';
 			{
 				WinString escapedDirectoryPath(fDirectoryPaths[Rtt::MPlatform::kResourceDir].GetUTF16());
@@ -227,7 +227,7 @@ RuntimeEnvironment::RuntimeEnvironment(const RuntimeEnvironment::CreationSetting
 				}
 				else
 				{
-					stringStream << L"\\Corona App";
+					stringStream << L"\\Solar2D App";
 				}
 			}
 		}
@@ -724,7 +724,7 @@ RuntimeEnvironment::CreationResult RuntimeEnvironment::CreateUsing(const Runtime
 			}
 			else
 			{
-				partialPath.append(L"Corona App");
+				partialPath.append(L"Solar2D App");
 			}
 		}
 
@@ -815,7 +815,7 @@ RuntimeEnvironment::CreationResult RuntimeEnvironment::CreateUsing(const Runtime
 	if (!environmentPointer)
 	{
 		// The constructor threw an exception.
-		return CreationResult::FailedWith(L"Failed to create the Corona runtime environment.");
+		return CreationResult::FailedWith(L"Failed to create the Solar2D runtime environment.");
 	}
 
 	// Do the following if the Corona project is set up to be a single instance application.
@@ -1118,7 +1118,7 @@ OperationResult RuntimeEnvironment::RunUsing(const RuntimeEnvironment::CreationS
 		{
 			// Neither files were found. Return an error.
 			std::wstring utf16Message =
-					L"Failed to start Corona project.\r\n"
+					L"Failed to start Solar2D project.\r\n"
 					L"Could not find a \"main.lua\" or \"resource.car\" file in directory:\r\n\r\n";
 			utf16Message += fDirectoryPaths[Rtt::MPlatform::kResourceDir].GetUTF16();
 			return OperationResult::FailedWith(utf16Message.c_str());
@@ -1245,7 +1245,7 @@ OperationResult RuntimeEnvironment::RunUsing(const RuntimeEnvironment::CreationS
 			if (!semaphoreHandle)
 			{
 				// Ask if the user wants to continue running the Corona project without debugging.
-				WinString message(L"Failed to set up Corona with the debugger.\r\n");
+				WinString message(L"Failed to set up Solar2D with the debugger.\r\n");
 				if (errorCode)
 				{
 					LPWSTR utf16ErrorMessage = nullptr;
@@ -1264,7 +1264,7 @@ OperationResult RuntimeEnvironment::RunUsing(const RuntimeEnvironment::CreationS
 				}
 				message.Append(
 						L"\r\n"
-						L"Would you like to run your Corona project without debug mode?\r\n"
+						L"Would you like to run your Solar2D project without debug mode?\r\n"
 						L"(You will still be able to receive log output.)");
 				HWND windowHandle = settings.MainWindowHandle ? settings.MainWindowHandle : settings.RenderSurfaceHandle;
 				auto dialogResult = ::MessageBoxW(windowHandle, message.GetUTF16(), L"Warning", MB_ICONWARNING | MB_YESNO);
@@ -1292,7 +1292,7 @@ OperationResult RuntimeEnvironment::RunUsing(const RuntimeEnvironment::CreationS
 
 				// Ask the user to close the other Corona app that is currently connected to the debugger.
 				const wchar_t utf16Message[] =
-						L"There is another Corona application currently connected to a debugger.\r\n"
+						L"There is another Solar2D application currently connected to a debugger.\r\n"
 						L"Please close that application and then click the \"Retry\" button to try again.";
 				HWND windowHandle = settings.MainWindowHandle ? settings.MainWindowHandle : settings.RenderSurfaceHandle;
 				auto dialogResult = ::MessageBoxW(windowHandle, utf16Message, L"Warning", MB_ICONWARNING | MB_RETRYCANCEL);
@@ -1399,7 +1399,7 @@ OperationResult RuntimeEnvironment::RunUsing(const RuntimeEnvironment::CreationS
 	{
 		// Failed to load the Corona "resource.car" or "main.lua" file.
 		Terminate();
-		return OperationResult::FailedWith(L"Failed to load the Corona project.");
+		return OperationResult::FailedWith(L"Failed to load the Solar2D project.");
 	}
 	return OperationResult::kSucceeded;
 }
@@ -1421,7 +1421,7 @@ bool RuntimeEnvironment::GenerateSingleWindowInstanceSemaphoreName(
 		}
 		if (!sandboxDirectoryName || (L'\0' == sandboxDirectoryName[0]))
 		{
-			sandboxDirectoryName = L"Corona App";
+			sandboxDirectoryName = L"Solar2D App";
 		}
 		stringStream << sandboxDirectoryName;
 	}
@@ -1448,7 +1448,7 @@ bool RuntimeEnvironment::GenerateSingleWindowInstanceSemaphoreName(
 			}
 			else
 			{
-				stringStream << L"Corona App";
+				stringStream << L"Solar2D App";
 			}
 		}
 	}
@@ -1486,7 +1486,7 @@ bool RuntimeEnvironment::GenerateIpcMessageOnlyWindowClassName(
 		}
 		if (!sandboxDirectoryName || (L'\0' == sandboxDirectoryName[0]))
 		{
-			sandboxDirectoryName = L"Corona App";
+			sandboxDirectoryName = L"Solar2D App";
 		}
 		stringStream << sandboxDirectoryName;
 	}
@@ -1513,7 +1513,7 @@ bool RuntimeEnvironment::GenerateIpcMessageOnlyWindowClassName(
 			}
 			else
 			{
-				stringStream << L"Corona App";
+				stringStream << L"Solar2D App";
 			}
 		}
 	}
@@ -1597,8 +1597,8 @@ bool RuntimeEnvironment::GenerateSimulatorSandboxPath(
 		utf16HexadecimalHash[utf16HexadecimalHashLength - 1] = L'\0';
 
 		// Now generate the project's sandbox path under the user's hidden "Application Data" directory.
-		// Format:  <LocalAppDataPath>\Corona Labs\Corona Simulator\Sandbox\<ProjectFolderName>-<Hash>
-		sandboxDirectoryPath.append(L"\\Corona Labs\\Corona Simulator\\Sandbox\\");
+		// Format:  <LocalAppDataPath>\Solar2D\Simulator\Sandbox\<ProjectFolderName>-<Hash>
+		sandboxDirectoryPath.append(L"\\Solar2D\\Simulator\\Sandbox\\");
 		if (projectFolderName.length() > 0)
 		{
 			sandboxDirectoryPath.append(projectFolderName);
@@ -1625,7 +1625,7 @@ bool RuntimeEnvironment::CopySimulatorRootAppDataDirectoryPathTo(std::wstring& p
 
 	// Append the Corona Simulator's subdirectory path and copy it to the given argument.
 	path = appDataDirectoryPath;
-	path += L"\\Corona Labs\\Corona Simulator";
+	path += L"\\Solar2D\\Simulator";
 	return true;
 }
 

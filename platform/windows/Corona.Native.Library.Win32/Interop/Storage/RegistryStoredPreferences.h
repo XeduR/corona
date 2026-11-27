@@ -29,31 +29,19 @@ class RegistryStoredPreferences : public MStoredPreferences
 	Rtt_CLASS_NO_COPIES(RegistryStoredPreferences)
 
 	public:
-		/// <summary>Provides the "Ansca Corona" registry key name used by the Corona Simulator.</summary>
-		static const wchar_t* kAnscaCoronaKeyName;
+		/// <summary>Provides the "Solar2D" registry key name used by the Solar2D Simulator.</summary>
+		static const wchar_t* kSolar2DKeyName;
 
-		/// <summary>Provides the "Corona Simulator" registry key name used by the Corona Simulator.</summary>
-		static const wchar_t* kCoronaSimulatorKeyName;
-
-		/// <summary>
-		///  Provides the "Corona Labs" registry key name used by the Corona install program
-		///  and Corona Console application.
-		/// </summary>
-		static const wchar_t* kCoronaLabsKeyName;
+		/// <summary>Provides the "Simulator" registry key name used by the Solar2D Simulator.</summary>
+		static const wchar_t* kSimulatorKeyName;
 
 		/// <summary>
-		///  Provides the "Corona" registry key name used by the Corona install program
-		///  and Corona Console application.
-		/// </summary>
-		static const wchar_t* kCoronaSdkKeyName;
-
-		/// <summary>
-		///  <para>Provides the MFC profile name to be used by the Corona Simulator.</para>
+		///  <para>Provides the MFC profile name to be used by the Solar2D Simulator.</para>
 		///  <para>Is used by MFC to set the registry key name under "HKCU\Software".</para>
 		/// </summary>
 		static const wchar_t* kSimulatorProfileName;
 
-		/// <summary>Provides the "Preferences" registry key name used by the Corona Simulator.</summary>
+		/// <summary>Provides the "Preferences" registry key name used by the Solar2D Simulator.</summary>
 		static const wchar_t* kSimulatorPreferencesKeyName;
 
 		/// <summary>

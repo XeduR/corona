@@ -1,5 +1,5 @@
-This file includes a list of open source projects that may be used by the Corona. 
-Not all the software listed here may be used on all Corona platforms (for example, no LGPL libraries are used on iOS).
+This file includes a list of open source projects that may be used by Solar2D. 
+Not all the software listed here may be used on all Solar2D platforms (for example, no LGPL libraries are used on iOS).
 The list of software projects is subject to change. 
 
 

@@ -149,7 +149,7 @@ function validateSettings(arg1, arg2)
 			elseif valid_build_settings_outline:match(escapedV .. " DEPRECATED") then
 				mesg = "WARNING: deprecated key: ".. tostring(v)
 			elseif valid_build_settings_outline:match(escapedV .. " CORONA") then
-				mesg = "WARNING: key overrides Corona: ".. tostring(v)
+				mesg = "WARNING: key overrides Solar2D: ".. tostring(v)
 			end
 
 			if mesg ~= "" then
