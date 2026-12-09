@@ -51,6 +51,7 @@ class PhysicsWorld
 
 	public:
 		void WillDestroyDisplay();
+		void ReleaseDebugDrawGeometry();
 
 	public:
 		void StartWorld( Runtime& runtime, bool noSleep );

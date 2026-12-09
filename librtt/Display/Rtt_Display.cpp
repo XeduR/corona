@@ -44,6 +44,8 @@
 // TODO: Remove dependency on Runtime's MCachedResourceLibrary interface
 #include "Rtt_Runtime.h"
 
+#include "Rtt_PhysicsWorld.h"
+
 #define ENABLE_DEBUG_PRINT    0
 
 
@@ -317,6 +319,18 @@ void
 Display::Teardown()
 {
     GetTextureFactory().Teardown();
+}
+
+void
+Display::SetDrawMode( U8 newValue )
+{
+    fDrawMode = newValue;
+
+    // The physics overlay keeps one Geometry per shape where geometry is stored on the GPU.
+    if ( newValue < kPhysicsHybridDrawMode )
+    {
+        GetRuntime().GetPhysicsWorld().ReleaseDebugDrawGeometry();
+    }
 }
 
 // runtime.lua is pre-compiled into bytecodes and then placed in a byte array

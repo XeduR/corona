@@ -346,7 +346,7 @@ class Display
 		    const Scene& GetScene() const { return *fScene; }
 
         U8 GetDrawMode() const { return fDrawMode; }
-        void SetDrawMode( U8 newValue ) { fDrawMode = newValue; }
+        void SetDrawMode( U8 newValue );
 
         bool IsAntialiased() const { return fIsAntialiased; }
         void SetAntialiased( bool newValue ) { fIsAntialiased = newValue; }

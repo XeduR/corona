@@ -60,18 +60,12 @@ b2GLESDebugDraw::b2GLESDebugDraw( Display &display )
 :	fRenderer( NULL ),
 	fPixelsPerMeter( Rtt_REAL_1 ),
 	fMetersPerPixel( Rtt_REAL_1 ),
-	fData()
+	fData(),
+	fGeometries( display.GetAllocator() ),
+	fGeometriesUsed( 0 )
 {
 	// Init fData.
 	{
-		/**/ //BAD: THIS MEMORY IS LEAKED!!!!!!!!
-		fData.fGeometry = Rtt_NEW( display.GetAllocator(),
-									Rtt::Geometry( display.GetAllocator(),
-													Geometry::kTriangleFan,
-													0, // Vertex count.
-													0, // Index count.
-													false ) ); // Store on GPU.
-
 		ShaderFactory &factory = display.GetShaderFactory();
 		fShader = factory.FindOrLoad( ShaderTypes::kCategoryFilter, "color" );
 		fShader->Prepare( fData, 0, 0, ShaderResource::kDefault );
@@ -90,7 +84,14 @@ b2GLESDebugDraw::b2GLESDebugDraw( Display &display )
 
 b2GLESDebugDraw::~b2GLESDebugDraw()
 {
-	/**/ //WE MUST QUEUE fData.fGeometry FOR RELEASE HERE!!!!!!!!
+	ReleaseGeometry();
+}
+
+void b2GLESDebugDraw::ReleaseGeometry()
+{
+	fData.fGeometry = NULL;
+	fGeometries.Empty();
+	fGeometriesUsed = 0;
 }
 
 static b2Transform
@@ -128,6 +129,7 @@ void b2GLESDebugDraw::Begin( const PhysicsWorld& physics, Renderer &renderer )
 	fRenderer = & renderer;
 	fPixelsPerMeter = Rtt_RealToFloat( physics.GetPixelsPerMeter() );
 	fMetersPerPixel = Rtt_RealToFloat( physics.GetMetersPerPixel() );
+	fGeometriesUsed = 0;
 }
 
 void b2GLESDebugDraw::End()
@@ -386,14 +388,94 @@ void b2GLESDebugDraw::DrawParticleSystem( const b2ParticleSystem& system )
 	}
 }
 
-void b2GLESDebugDraw::_SetVerticesUsed( int32 vertexCount )
+Geometry *b2GLESDebugDraw::_AcquireGeometry( U32 vertexCount )
 {
-	if( vertexCount > (int32)fData.fGeometry->GetVerticesAllocated() )
+	if( fGeometriesUsed == fGeometries.Length() )
 	{
-		fData.fGeometry->Resize( vertexCount, false );
+		Rtt_Allocator *allocator = fGeometries.Allocator();
+
+		fGeometries.Append( Rtt_NEW( allocator,
+									Rtt::Geometry( allocator,
+													Geometry::kTriangleFan,
+													vertexCount,
+													0, // Index count.
+													false ) ) ); // Store on GPU.
 	}
 
-	fData.fGeometry->SetVerticesUsed( vertexCount );
+	Geometry *geometry = fGeometries[ fGeometriesUsed ];
+
+	// Insert() copies client-side geometry into its batch, so one instance serves every draw.
+	// GPU-stored geometry is drawn from its own buffer once the frame is built, so each draw needs its own.
+	if( geometry->GetStoredOnGPU() )
+	{
+		++fGeometriesUsed;
+	}
+
+	if( vertexCount > geometry->GetVerticesAllocated() )
+	{
+		geometry->Resize( vertexCount, false );
+	}
+
+	geometry->SetVerticesUsed( vertexCount );
+
+	return geometry;
+}
+
+Geometry *b2GLESDebugDraw::_AcquireCopy( Geometry &source )
+{
+	const U32 vertexCount = source.GetVerticesUsed();
+
+	Geometry *geometry = _AcquireGeometry( vertexCount );
+	memcpy( geometry->GetVertexData(), source.GetVertexData(), vertexCount * sizeof( Geometry::Vertex ) );
+
+	return geometry;
+}
+
+void b2GLESDebugDraw::_Insert( Geometry *geometry, Geometry::PrimitiveType primitiveType )
+{
+	geometry->SetPrimitiveType( primitiveType );
+
+	// Geometry stored on the GPU (forced where client-side arrays are unavailable, such as HTML5)
+	// is drawn from its own buffer instead of being copied into a batch, so it must be re-uploaded.
+	if( geometry->GetStoredOnGPU() && geometry->GetGPUResource() )
+	{
+		fRenderer->QueueUpdate( geometry );
+	}
+
+	fData.fGeometry = geometry;
+	fRenderer->Insert( &fData );
+}
+
+void b2GLESDebugDraw::_InsertFillAndOutline( Geometry *geometry, bool fill_body, const b2Color& color )
+{
+	const U32 vertexCount = geometry->GetVerticesUsed();
+
+	if( fill_body )
+	{
+		Rtt::Geometry::Vertex::SetColor( vertexCount,
+											geometry->GetVertexData(),
+											0.5*color.r,
+											0.5*color.g,
+											0.5*color.b,
+											0.5 );
+
+		_Insert( geometry, Geometry::kTriangleFan );
+
+		// GPU-stored geometry is uploaded only after every Insert() of the frame, so the outline needs its own copy.
+		if( geometry->GetStoredOnGPU() )
+		{
+			geometry = _AcquireCopy( *geometry );
+		}
+	}
+
+	Rtt::Geometry::Vertex::SetColor( vertexCount,
+										geometry->GetVertexData(),
+										color.r,
+										color.g,
+										color.b,
+										1.f );
+
+	_Insert( geometry, Geometry::kLineLoop );
 }
 
 void b2GLESDebugDraw::_DrawPolygon( bool fill_body,
@@ -401,9 +483,9 @@ void b2GLESDebugDraw::_DrawPolygon( bool fill_body,
 									int32 vertexCount,
 									const b2Color& color )
 {
-	_SetVerticesUsed( vertexCount );
+	Geometry *geometry = _AcquireGeometry( vertexCount );
 
-	Rtt::Geometry::Vertex *output_vertices = fData.fGeometry->GetVertexData();
+	Rtt::Geometry::Vertex *output_vertices = geometry->GetVertexData();
 
 	// Copy the vertices from Box2D to our own rendering format.
 	for( int i = 0;
@@ -418,37 +500,7 @@ void b2GLESDebugDraw::_DrawPolygon( bool fill_body,
 							( input_vert.y * fPixelsPerMeter ) );
 	}
 
-	// We're iterating multiple times over the input and output arrays.
-	// From a cache point of view, this is only ok with small arrays.
-	// With large arrays, it's more efficient to set all the fields of
-	// each entries in a single pass.
-
-	// Draw the body of the polygon.
-	if( fill_body )
-	{
-		// Set the color.
-		Rtt::Geometry::Vertex::SetColor( vertexCount,
-											output_vertices,
-											0.5*color.r,
-											0.5*color.g,
-											0.5*color.b,
-											0.5 );
-
-		fData.fGeometry->SetPrimitiveType( Geometry::kTriangleFan );
-		fRenderer->Insert( &fData );
-	}
-
-	// Set the color.
-	Rtt::Geometry::Vertex::SetColor( vertexCount,
-										output_vertices,
-										color.r,
-										color.g,
-										color.b,
-										1.f );
-
-	// Draw the outline of the polygon.
-	fData.fGeometry->SetPrimitiveType( Geometry::kLineLoop );
-	fRenderer->Insert( &fData );
+	_InsertFillAndOutline( geometry, fill_body, color );
 }
 
 void b2GLESDebugDraw::DrawPolygon(const b2Vec2* vertices, int32 vertexCount, const b2Color& color)
@@ -507,9 +559,9 @@ void b2GLESDebugDraw::DrawCircle( bool fill_body,
 
 	const int32 vertexCount = 16;
 
-	_SetVerticesUsed( vertexCount );
+	Geometry *geometry = _AcquireGeometry( vertexCount );
 
-	Rtt::Geometry::Vertex *output_vertices = fData.fGeometry->GetVertexData();
+	Rtt::Geometry::Vertex *output_vertices = geometry->GetVertexData();
 
 	float32 theta = 0.0f;
 
@@ -529,31 +581,7 @@ void b2GLESDebugDraw::DrawCircle( bool fill_body,
 		output_vert.SetPos( pos.x, pos.y );
 	}
 
-	// Draw the body of the circle.
-	if( fill_body )
-	{
-		// Set the color.
-		Rtt::Geometry::Vertex::SetColor( vertexCount,
-											output_vertices,
-											0.5*color.r,
-											0.5*color.g,
-											0.5*color.b,
-											0.5 );
-
-		fData.fGeometry->SetPrimitiveType( Geometry::kTriangleFan );
-		fRenderer->Insert( &fData );
-	}
-
-	Rtt::Geometry::Vertex::SetColor( vertexCount,
-										output_vertices,
-										color.r,
-										color.g,
-										color.b,
-										1.f );
-
-	// Draw the outline of the circle.
-	fData.fGeometry->SetPrimitiveType( Geometry::kLineLoop );
-	fRenderer->Insert( &fData );
+	_InsertFillAndOutline( geometry, fill_body, color );
 
 	if( optionalAxis )
 	{
@@ -581,9 +609,9 @@ void b2GLESDebugDraw::DrawSegment(const b2Vec2& p1, const b2Vec2& p2, const b2Co
 {
 	const int vertexCount = 2;
 
-	_SetVerticesUsed( vertexCount );
+	Geometry *geometry = _AcquireGeometry( vertexCount );
 
-	Rtt::Geometry::Vertex *output_vertices = fData.fGeometry->GetVertexData();
+	Rtt::Geometry::Vertex *output_vertices = geometry->GetVertexData();
 
 	// Start point.
 	{
@@ -614,8 +642,7 @@ void b2GLESDebugDraw::DrawSegment(const b2Vec2& p1, const b2Vec2& p2, const b2Co
 										1.0f );
 
 	// Draw.
-	fData.fGeometry->SetPrimitiveType( Geometry::kLines );
-	fRenderer->Insert( &fData );
+	_Insert( geometry, Geometry::kLines );
 }
 
 void b2GLESDebugDraw::DrawTransform(const b2Transform& xf)
@@ -646,9 +673,9 @@ void b2GLESDebugDraw::DrawAABB(b2AABB* aabb, const b2Color& c)
 {
 	const int vertexCount = 4;
 
-	_SetVerticesUsed( vertexCount );
+	Geometry *geometry = _AcquireGeometry( vertexCount );
 
-	Rtt::Geometry::Vertex *output_vertices = fData.fGeometry->GetVertexData();
+	Rtt::Geometry::Vertex *output_vertices = geometry->GetVertexData();
 
 	// Upper left.
 	{
@@ -699,8 +726,7 @@ void b2GLESDebugDraw::DrawAABB(b2AABB* aabb, const b2Color& c)
 										1.0f );
 
 	// Draw.
-	fData.fGeometry->SetPrimitiveType( Geometry::kLineLoop );
-	fRenderer->Insert( &fData );
+	_Insert( geometry, Geometry::kLineLoop );
 }
 
 // ----------------------------------------------------------------------------

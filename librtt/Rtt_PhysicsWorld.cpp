@@ -107,6 +107,17 @@ PhysicsWorld::WillDestroyDisplay()
 	{
 		fWorld->SetContactListener( NULL );
 	}
+
+	ReleaseDebugDrawGeometry();
+}
+
+void
+PhysicsWorld::ReleaseDebugDrawGeometry()
+{
+	if ( fWorldDebugDraw )
+	{
+		fWorldDebugDraw->ReleaseGeometry();
+	}
 }
 
 void

@@ -23,6 +23,8 @@
 
 #include "Box2D/Box2D.h"
 
+#include "Core/Rtt_Array.h"
+#include "Renderer/Rtt_Geometry_Renderer.h"
 #include "Renderer/Rtt_RenderData.h"
 
 struct b2AABB;
@@ -54,6 +56,9 @@ class b2GLESDebugDraw : public b2Draw
 
 	public:
 		void DrawDebugData( const PhysicsWorld& physics, Renderer &renderer );
+
+		// Must run before the Display goes away, since GPU-backed geometry queues its release on the Renderer.
+		void ReleaseGeometry();
 
 	protected:
 		void DrawShape( b2Fixture* fixture, const b2Transform& xf, const b2Color& color);
@@ -97,7 +102,13 @@ class b2GLESDebugDraw : public b2Draw
 
 	private:
 
-		void _SetVerticesUsed( int32 vertexCount );
+		Geometry *_AcquireGeometry( U32 vertexCount );
+
+		Geometry *_AcquireCopy( Geometry &source );
+
+		void _Insert( Geometry *geometry, Geometry::PrimitiveType primitiveType );
+
+		void _InsertFillAndOutline( Geometry *geometry, bool fill_body, const b2Color& color );
 
 		void _DrawPolygon( bool fill_body,
 							const b2Vec2* vertices,
@@ -111,6 +122,10 @@ class b2GLESDebugDraw : public b2Draw
 
 		RenderData fData;
 		Shader *fShader;
+
+		// GPU-stored geometry gets one Geometry per Insert() in a frame, reused across frames.
+		PtrArray< Geometry > fGeometries;
+		S32 fGeometriesUsed;
 };
 
 // ----------------------------------------------------------------------------
