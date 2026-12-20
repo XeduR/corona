@@ -45,7 +45,8 @@ CBuildResult appWebBuild(Interop::SimulatorRuntimeEnvironment *pSim,
 						 const char *dstDir,
 						 const Rtt::TargetDevice::Platform targetPlatform,
 						 const char * targetos, bool isDistribution, int versionCode,
-						 bool useStandartResources, bool createFBInstantArchive);
+						 bool useStandartResources, bool createFBInstantArchive,
+						 bool emscriptenDownloadAllowed);
 
 CBuildResult appLinuxBuild(Interop::SimulatorRuntimeEnvironment* pSim,
 						const char* srcDir,

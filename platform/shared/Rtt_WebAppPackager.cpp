@@ -30,6 +30,11 @@
 #include "Interop/Ipc/CommandLine.h"
 #endif
 
+#if defined(Rtt_WIN_ENV) && !defined(Rtt_LINUX_ENV)
+#include "WinString.h"
+#include <stdlib.h>
+#endif
+
 extern "C"
 {
 	int luaopen_lfs(lua_State* L);
@@ -302,6 +307,29 @@ int WebAppPackager::Build(AppPackagerParams* params, const char* tmpDirBase)
 		lua_pushboolean(L, createFBInstantArchive);
 		lua_setfield(L, -2, "createFBInstantArchive");
 
+		lua_pushboolean(L, webParams->emscriptenDownloadAllowed);
+		lua_setfield(L, -2, "emscriptenDownloadAllowed");
+
+#if defined(Rtt_WIN_ENV) && !defined(Rtt_LINUX_ENV)
+		// os.getenv returns the ANSI code page, while the script opens paths in UTF-8.
+		lua_newtable(L);
+		{
+			const char* variableNames[] = { "LOCALAPPDATA", "EMSDK", "SOLAR2D_EMSCRIPTEN_DIR" };
+			for (size_t index = 0; index < sizeof(variableNames) / sizeof(variableNames[0]); index++)
+			{
+				WinString name(variableNames[index]);
+				const wchar_t* value = _wgetenv(name.GetUTF16());
+				if (value)
+				{
+					WinString valueConverter(value);
+					lua_pushstring(L, valueConverter.GetUTF8());
+					lua_setfield(L, -2, variableNames[index]);
+				}
+			}
+		}
+		lua_setfield(L, -2, "environment");
+#endif
+
 		lua_pushlightuserdata(L, (void*) webParams);		// keep for compileScriptsAndMakeCAR
 		lua_setfield(L, -2, "webParams");
 
@@ -329,19 +357,31 @@ int WebAppPackager::Build(AppPackagerParams* params, const char* tmpDirBase)
 	int result = PlatformAppPackager::kNoError;
 
 	// call webPostPackage( params )
-	if (!Rtt_VERIFY(0 == Lua::DoCall(L, 1, 1)))
+	// It returns nothing on success, an error string on failure, or a statement and the marker
+	// "emscriptenRequired" when the build needs a download the host has not allowed.
+	if (!Rtt_VERIFY(0 == Lua::DoCall(L, 1, 2)))
 	{
 		result = PlatformAppPackager::kLocalPackagingError;
 	}
 	else
 	{
-		if (lua_isstring(L, -1))
+		if (lua_isstring(L, -2))
 		{
-			result = PlatformAppPackager::kLocalPackagingError;
-			const char* msg = lua_tostring(L, -1);
+			const char* msg = lua_tostring(L, -2);
 			Rtt_Log("%s\n", msg);
+			params->SetBuildMessage(msg);
+
+			const char* marker = (lua_type(L, -1) == LUA_TSTRING) ? lua_tostring(L, -1) : NULL;
+			if (marker && 0 == strcmp(marker, "emscriptenRequired"))
+			{
+				result = kEmscriptenRequired;
+			}
+			else
+			{
+				result = PlatformAppPackager::kLocalPackagingError;
+			}
 		}
-		lua_pop(L, 1);
+		lua_pop(L, 2);
 	}
 
 	// Clean up intermediate files

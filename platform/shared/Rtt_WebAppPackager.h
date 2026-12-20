@@ -54,6 +54,7 @@ class WebAppPackagerParams : public AppPackagerParams
 		, useStandartResources(useStandartResources)
 		, webtemplate(webtemplate)
 		, createFBInstantArchive(createFBInstant)
+		, emscriptenDownloadAllowed(false)
 		{
 		}
 
@@ -61,12 +62,22 @@ class WebAppPackagerParams : public AppPackagerParams
 		const bool useStandartResources;
 		const String webtemplate;
 		const bool createFBInstantArchive;
+
+		// Lets the build download Emscripten when native plugins need it; the host sets it after the user agrees.
+		bool emscriptenDownloadAllowed;
 };
 
 class WebAppPackager : public PlatformAppPackager
 {
 	public:
 		typedef PlatformAppPackager Super;
+
+		// Build result when the build needs an Emscripten download the host has not allowed.
+		// The build message holds the statement to show the user.
+		enum
+		{
+			kEmscriptenRequired = 100
+		};
 
 	public:
 		WebAppPackager( const MPlatformServices& services );

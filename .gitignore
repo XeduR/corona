@@ -257,6 +257,7 @@ premake4.lua
 !bin/mac/lfs.so
 !platform/linux/deb/CONTENTS
 !platform/test/assets/main.lua
+!platform/emscripten/gmake/link_arguments.rsp
 librtt/Renderer/ios/build
 librtt/Renderer/mac/build
 

@@ -28,6 +28,36 @@ checkError() {
 	fi
 }
 
+#
+# Prints a named Lua list of the remaining arguments as strings
+#
+printLuaList() {
+	printf '\n\t%s = {\n' "$1"
+	shift
+
+	for item in "$@"
+	do
+		printf '\t\t"%s",\n' "$item"
+	done
+
+	printf '\t},\n'
+}
+
+#
+# Prints the link kit manifest that the app build reads
+#
+printLinkKitManifest() {
+	printf 'return {\n'
+	printf '\tversion = %s,\n' "$LINK_KIT_VERSION"
+	printf '\temscripten = "%s",\n' "$EMSCRIPTEN_VERSION"
+	printf '\tconfig = "%s",\n' "$CONFIG"
+	printLuaList libraries $ENGINE_LIBRARIES
+	printLuaList jsLibraries $ENGINE_JS_LIBRARIES
+	printLuaList cacheFiles $EMSCRIPTEN_CACHE_FILES
+	printf '\n\tlinkArguments = "%s",\n' "$LINK_ARGUMENTS_FILE"
+	printf '}\n'
+}
+
 # -----------------------------------------------------------------------------
 
 if [ ! -d "$CORONA_PROJECT_DIR" ]
@@ -75,6 +105,18 @@ then
 	LUA2C_CONFIGURATION="RELEASE"
 fi
 echo "\t CC flags = '$CC_FLAGS'"
+
+# Link order of the engine libraries and JavaScript libraries, shared by the link and the link kit
+ENGINE_LIBRARIES="libratatouille.a librtt.a libBox2D.a liblua.a libpng.a libjpeg.a libz.a liblfs.a liblpeg.a libRenderer.a"
+ENGINE_JS_LIBRARIES="Rtt_PlatformWebAudioPlayer.js Rtt_EmscriptenPlatform.js Rtt_EmscriptenVideo.js"
+
+# Emscripten cache files the ports in link_arguments.rsp need: the library and the marker that the port is fetched
+EMSCRIPTEN_CACHE_FILES="sysroot/lib/wasm32-emscripten/libSDL2.a ports/sdl2/.emscripten_url"
+
+LINK_ARGUMENTS_FILE=link_arguments.rsp
+
+# Raised when the link kit format changes in a way an older app build cannot read
+LINK_KIT_VERSION=1
 
 if [ -z "$OUTPUT_HTML" ]
 then
@@ -124,9 +166,64 @@ pushd $path > /dev/null
 
 	echo " "
 	echo "Building HTML:"
-	echo '\t' emcc obj/"$CONFIG"/libratatouille.a obj/"$CONFIG"/librtt.a $CC_FLAGS obj/"$CONFIG"/libBox2D.a $CC_FLAGS obj/"$CONFIG"/liblua.a $CC_FLAGS obj/"$CONFIG"/libpng.a $CC_FLAGS obj/"$CONFIG"/libjpeg.a $CC_FLAGS obj/"$CONFIG"/libz.a $CC_FLAGS obj/"$CONFIG"/liblfs.a $CC_FLAGS obj/"$CONFIG"/liblpeg.a $CC_FLAGS obj/"$CONFIG"/libRenderer.a -s EXTRA_EXPORTED_RUNTIME_METHODS='["ccall", "cwrap"]' -O3 -s USE_SDL=2 -s ALLOW_MEMORY_GROWTH=1 -s INITIAL_MEMORY=128MB --js-library ../Rtt_PlatformWebAudioPlayer.js --js-library ../Rtt_EmscriptenPlatform.js --js-library ../Rtt_EmscriptenVideo.js --preload-file "$TMP_DIR"@/ -o "$OUTPUT_HTML"
-	emcc obj/"$CONFIG"/libratatouille.a obj/"$CONFIG"/librtt.a $CC_FLAGS obj/"$CONFIG"/libBox2D.a $CC_FLAGS obj/"$CONFIG"/liblua.a $CC_FLAGS obj/"$CONFIG"/libpng.a $CC_FLAGS obj/"$CONFIG"/libjpeg.a $CC_FLAGS obj/"$CONFIG"/libz.a $CC_FLAGS obj/"$CONFIG"/liblfs.a $CC_FLAGS obj/"$CONFIG"/liblpeg.a $CC_FLAGS obj/"$CONFIG"/libRenderer.a -s EXTRA_EXPORTED_RUNTIME_METHODS='["ccall", "cwrap"]' -O3 -s USE_SDL=2 -s ALLOW_MEMORY_GROWTH=1 -s INITIAL_MEMORY=128MB --js-library ../Rtt_PlatformWebAudioPlayer.js --js-library ../Rtt_EmscriptenPlatform.js --js-library ../Rtt_EmscriptenVideo.js -lidbfs.js --preload-file "$TMP_DIR"@/ -o "$OUTPUT_HTML"
+
+	LIBRARY_PATHS=""
+	for library in $ENGINE_LIBRARIES
+	do
+		LIBRARY_PATHS="$LIBRARY_PATHS obj/$CONFIG/$library"
+	done
+
+	JS_LIBRARY_ARGUMENTS=""
+	for jsLibrary in $ENGINE_JS_LIBRARIES
+	do
+		JS_LIBRARY_ARGUMENTS="$JS_LIBRARY_ARGUMENTS --js-library ../$jsLibrary"
+	done
+
+	echo '\t' emcc $LIBRARY_PATHS $CC_FLAGS @"$path/$LINK_ARGUMENTS_FILE" $JS_LIBRARY_ARGUMENTS --preload-file "$TMP_DIR"@/ -o "$OUTPUT_HTML"
+	emcc $LIBRARY_PATHS $CC_FLAGS @"$path/$LINK_ARGUMENTS_FILE" $JS_LIBRARY_ARGUMENTS --preload-file "$TMP_DIR"@/ -o "$OUTPUT_HTML"
 	checkError
+
+	if [ -n "$LINK_KIT_DIR" ]
+	then
+		echo " "
+		echo "Writing link kit:"
+		echo '\t' "$LINK_KIT_DIR"
+
+		mkdir -p "$LINK_KIT_DIR"
+		checkError
+
+		for library in $ENGINE_LIBRARIES
+		do
+			cp obj/"$CONFIG"/"$library" "$LINK_KIT_DIR/"
+			checkError
+		done
+
+		for jsLibrary in $ENGINE_JS_LIBRARIES
+		do
+			cp ../"$jsLibrary" "$LINK_KIT_DIR/"
+			checkError
+		done
+
+		cp "$path/$LINK_ARGUMENTS_FILE" "$LINK_KIT_DIR/"
+		checkError
+
+		EMSCRIPTEN_CACHE=$(em-config CACHE)
+		checkError
+
+		for cacheFile in $EMSCRIPTEN_CACHE_FILES
+		do
+			mkdir -p "$LINK_KIT_DIR/cache/$(dirname "$cacheFile")"
+			checkError
+			cp "$EMSCRIPTEN_CACHE/$cacheFile" "$LINK_KIT_DIR/cache/$cacheFile"
+			checkError
+		done
+
+		EMSCRIPTEN_VERSION=$(emcc -dumpversion)
+		checkError
+
+		printLinkKitManifest > "$LINK_KIT_DIR/linkkit.lua"
+		checkError
+	fi
 
 
 	echo "SUCCESS! Run with command:"

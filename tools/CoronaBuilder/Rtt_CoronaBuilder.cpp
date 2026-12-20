@@ -27,6 +27,10 @@
 #include "Rtt_PlatformAppPackager.h"
 #include "Rtt_DownloadPluginsMain.h"
 
+#if defined(CORONABUILDER_HTML5)
+#include "Rtt_WebAppPackager.h"
+#endif
+
 #include "Rtt_Car.h"
 
 #include "Rtt_FileSystem.h"
@@ -527,6 +531,12 @@ CoronaBuilder::Build( const BuildParams& params ) const
 				char resultCode[1024] = {};
 				snprintf(resultCode, 1023, "Unknown build error (%d).", code);
 				msg.Set( appParams->GetBuildMessage() ? appParams->GetBuildMessage()  : resultCode );
+#if defined(CORONABUILDER_HTML5)
+				if ( targetPlatform == TargetDevice::kWebPlatform && WebAppPackager::kEmscriptenRequired == code )
+				{
+					msg.Append( "\n\nSet downloadEmscripten = true in the build arguments to allow the download." );
+				}
+#endif
 			}
 		}
 		else

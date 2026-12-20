@@ -855,6 +855,7 @@ namespace Rtt
 	DlgHTML5Build::DlgHTML5Build(const std::string& title, int w, int h)
 		: DlgBuild(title, w, h)
 		, fileDialog(ImGuiFileBrowserFlags_SelectDirectory | ImGuiFileBrowserFlags_CreateNewDir)
+		, fDrawAskEmscriptenDownload(false)
 	{
 		fileDialog.SetTitle("Save To Folder");
 		fileDialog.SetWindowSize(w, h);
@@ -862,6 +863,43 @@ namespace Rtt
 
 	DlgHTML5Build::~DlgHTML5Build()
 	{
+	}
+
+	void DlgHTML5Build::AskEmscriptenDownload()
+	{
+		const char* title = "Building HTML5 App";
+		if (!ImGui::IsPopupOpen(title))
+			ImGui::OpenPopup(title);
+
+		if (ImGui::BeginPopupModal(title, NULL, ImGuiWindowFlags_AlwaysAutoResize))
+		{
+			const ImVec2& window_size = ImGui::GetWindowSize();
+			ImGui::Dummy(ImVec2(100, 10));
+			ImGui::TextUnformatted(fBuildMessage.c_str());
+
+			string s = "Download";
+			ImGui::Dummy(ImVec2(70, 30));
+			int ok_width = 100;
+			ImGui::SetCursorPosX((window_size.x - ok_width) * 0.5f);
+			if (ImGui::Button(s.c_str(), ImVec2(ok_width, 0)))
+			{
+				fDrawAskEmscriptenDownload = false;
+				ImGui::CloseCurrentPopup();
+
+				fThread = new mythread();
+				fThread->start([this]() { Build(true); });
+			}
+
+			s = "Cancel";
+			ImGui::SameLine();
+			if (ImGui::Button(s.c_str(), ImVec2(ok_width, 0)) || (ImGui::IsWindowFocused() && ImGui::IsKeyPressed(ImGuiKey_Escape)))
+			{
+				fDrawAskEmscriptenDownload = false;
+				ImGui::CloseCurrentPopup();
+			}
+			ImGui::SetItemDefaultFocus();
+			ImGui::EndPopup();
+		}
 	}
 
 	void DlgHTML5Build::Draw()
@@ -924,7 +962,7 @@ namespace Rtt
 			if (ImGui::Button(s.c_str(), ImVec2(ok_width, 0)) || (ImGui::IsWindowFocused() && ImGui::IsKeyPressed(ImGuiKey_Enter)))
 			{
 				fThread = new mythread();
-				fThread->start([this]() { Build(); });
+				fThread->start([this]() { Build(false); });
 			}
 			ImGui::SetItemDefaultFocus();
 
@@ -937,6 +975,10 @@ namespace Rtt
 
 			if (fBuildResult)
 				DrawResult();
+
+			// waits for the worker thread to end, so fBuildMessage is complete and Download can start a new thread
+			if (fThread == NULL && fDrawAskEmscriptenDownload)
+				AskEmscriptenDownload();
 
 			ImGui::End();
 		}
@@ -956,7 +998,7 @@ namespace Rtt
 	}
 
 	// thread function
-	void DlgHTML5Build::Build()
+	void DlgHTML5Build::Build(bool emscriptenDownloadAllowed)
 	{
 		fBuildSuccessed = false;
 		LinuxPlatform* platform = app->GetPlatform();
@@ -1021,7 +1063,7 @@ namespace Rtt
 			sourceDir.c_str(), outputDir.c_str(), NULL, targetPlatform, targetVersion,
 			Rtt::TargetDevice::kWebGenericBrowser, customBuildId,
 			NULL, bundleId, isDistribution, fIncludeStandardResources, NULL, createFBInstantArchive);
-
+		webBuilderParams.emscriptenDownloadAllowed = emscriptenDownloadAllowed;
 
 		// select build template
 		app->GetPlatform()->PathForFile(kBuildSettings, Rtt::MPlatform::kResourceDir, Rtt::MPlatform::kTestFileExists, buildSettingsPath);
@@ -1037,8 +1079,30 @@ namespace Rtt
 		}
 
 		// build the app (warning! This is blocking call)
-		fBuildSuccessed = packager.Build(&webBuilderParams, tmpDirName) == 0;
-		fBuildResult = fBuildSuccessed ? "Your application was built successfully." : "Failed to build the application.\nSee the console for more info.";
+		int buildCode = packager.Build(&webBuilderParams, tmpDirName);
+		fBuildSuccessed = buildCode == PlatformAppPackager::kNoError;
+		const char* buildMessage = webBuilderParams.GetBuildMessage();
+
+		if (buildCode == WebAppPackager::kEmscriptenRequired)
+		{
+			fBuildMessage = buildMessage ? buildMessage : "";
+			fDrawAskEmscriptenDownload = true;
+			return;
+		}
+
+		if (fBuildSuccessed)
+		{
+			fBuildResult = "Your application was built successfully.";
+		}
+		else if (!Rtt_StringIsEmpty(buildMessage))
+		{
+			fBuildMessage = buildMessage;
+			fBuildResult = fBuildMessage.c_str();
+		}
+		else
+		{
+			fBuildResult = "Failed to build the application.\nSee the console for more info.";
+		}
 
 		if (fBuildSuccessed && runAfterBuild)
 		{

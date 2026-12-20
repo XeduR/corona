@@ -27,7 +27,8 @@ IMPLEMENT_DYNAMIC(CBuildProgressDlg, CDialog)
 /// Creates a new build progress window.
 CBuildProgressDlg::CBuildProgressDlg(CWnd* pParent /*=NULL*/)
  :	CDialog(CBuildProgressDlg::IDD, pParent),
-	fBuildResult(5, CString((LPCSTR)IDS_BUILD_FAILED))
+	fBuildResult(5, CString((LPCSTR)IDS_BUILD_FAILED)),
+	fEmscriptenDownloadAllowed(false)
 {
 	fTargetedAppStorePointer = (Rtt::TargetAndroidAppStore*)&Rtt::TargetAndroidAppStore::kNone;
 }
@@ -304,7 +305,8 @@ void CBuildProgressDlg::BuildForWeb()
 		fProjectSettingsPointer->IsDistribution(),
 		fProjectSettingsPointer->GetAndroidVersionCode(),
 		fProjectSettingsPointer->GetUseStandartResources(),
-		fProjectSettingsPointer->GetCreateFBInstantArchive()
+		fProjectSettingsPointer->GetCreateFBInstantArchive(),
+		fEmscriptenDownloadAllowed
 	 );
 
 	PostMessage(WMU_BUILD_COMPLETE, 0, 0);

@@ -23,6 +23,7 @@
 #include "ListKeyStore.h"
 #include "CoronaInterface.h"
 #include "Core/Rtt_Build.h"
+#include "Rtt_WebAppPackager.h"
 #include "Rtt_SimulatorAnalytics.h"
 #include "Rtt_TargetDevice.h"
 #include <Shlwapi.h>
@@ -251,11 +252,32 @@ void CBuildWebDlg::OnOK()  // OnBuild()
 	LogAnalytics( "build" );
 
 	m_pProject->Save();
-	CBuildProgressDlg buildDialog;
-	buildDialog.SetProjectSettings(m_pProject);
-	buildDialog.SetNoServer();
-	buildDialog.DoModal();
-	CBuildResult result = buildDialog.GetBuildResult();
+	auto runBuild = [this](bool emscriptenDownloadAllowed)
+	{
+		CBuildProgressDlg buildDialog;
+		buildDialog.SetProjectSettings(m_pProject);
+		buildDialog.SetNoServer();
+		buildDialog.SetEmscriptenDownloadAllowed(emscriptenDownloadAllowed);
+		buildDialog.DoModal();
+		return buildDialog.GetBuildResult();
+	};
+	CBuildResult result = runBuild(false);
+
+	// Native plugins need Emscripten, which is downloaded only after the user agrees.
+	// The whole build runs again, because the download is decided after plugins are collected.
+	if (result.GetErrorCode() == Rtt::WebAppPackager::kEmscriptenRequired)
+	{
+		CString title;
+		title.LoadString(IDS_WARNING);
+		CString message = result.GetStatusMessage();
+		message.Append(_T("\r\n\r\nDownload and install it now?"));
+		if (MessageBox(message, title, MB_YESNO | MB_ICONWARNING) != IDYES)
+		{
+			return;
+		}
+
+		result = runBuild(true);
+	}
 
 	// Inform the user if the build has failed. Do not close this window on failure.
 	if (result.HasFailed())

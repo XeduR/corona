@@ -71,7 +71,15 @@ AppPackagerFactory::CreatePackagerParamsHTML5(
 	}
 	lua_pop(L,1);
 
-	result = new WebAppPackagerParams(appName,
+	bool downloadEmscripten = false;
+	lua_getfield(L, index, "downloadEmscripten");
+	if(lua_type(L, -1) == LUA_TBOOLEAN)
+	{
+		downloadEmscripten = lua_toboolean(L, -1);
+	}
+	lua_pop(L, 1);
+
+	WebAppPackagerParams *webParams = new WebAppPackagerParams(appName,
 									  version,
 									  NULL,
 									  NULL,
@@ -88,7 +96,8 @@ AppPackagerFactory::CreatePackagerParamsHTML5(
 									  includeStandardResources,
 									  webtemplate.GetString(),
 										createFBInstantArchive);
-
+	webParams->emscriptenDownloadAllowed = downloadEmscripten;
+	result = webParams;
 
 	if ( ! result )
 	{

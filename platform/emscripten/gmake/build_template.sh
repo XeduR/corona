@@ -27,7 +27,7 @@ touch "$path/assetsFolder/CORONA_FILE_PLACEHOLDER"
 mkdir -p "$path/assetsFolder/CORONA_FOLDER_PLACEHOLDER"
 touch  "$path/assetsFolder/CORONA_FOLDER_PLACEHOLDER/zzz"
 
-"$path"/build_app.sh "$path/assetsFolder" "$path/webtemplate_build/coronaHtml5App.html" $config
+LINK_KIT_DIR="$path/webtemplate_build/bin" "$path"/build_app.sh "$path/assetsFolder" "$path/webtemplate_build/coronaHtml5App.html" $config
 
 rm -rf "$path/assetsFolder"
 
@@ -50,11 +50,6 @@ cp -r ../template.webapp/fbinstant fbinstant/
 
 mkdir res_widget
 cp ../../../../subrepos/widget/widget_theme_*.png res_widget/
-
-# mkdir bin
-# cp ../obj/Release/libcorona.o bin/
-# cp ../../*.js bin/
-# echo "return { plugin = { exportedFunctions = {'_main'}, }, }" > bin/metadata.lua
 
 rm -f ../../webtemplate.zip
 zip -r ../../webtemplate.zip ./

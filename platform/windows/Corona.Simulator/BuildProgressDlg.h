@@ -30,6 +30,7 @@ public:
 	std::shared_ptr<CCoronaProject> GetProjectSettings();
 	void SetTargetedAppStore(Rtt::TargetAndroidAppStore *targetedAppStorePointer);
 	void SetNoServer() { fNoServerMsd = true; }
+	void SetEmscriptenDownloadAllowed(bool value) { fEmscriptenDownloadAllowed = value; }
 	Rtt::TargetAndroidAppStore* GetTargetedAppStore();
 	CBuildResult GetBuildResult();
 	void BuildForPlatform();
@@ -57,6 +58,7 @@ private:
 	Interop::SimulatorRuntimeEnvironment* fRuntimeEnvironment;
 	HANDLE  fBuilderThread;
 	bool fNoServerMsd;
+	bool fEmscriptenDownloadAllowed;
 public:
 	afx_msg void OnBnClickedStopBuild();
 };

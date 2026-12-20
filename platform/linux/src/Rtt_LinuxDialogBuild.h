@@ -94,10 +94,13 @@ namespace Rtt
 
 	private:
 
-		void Build();
+		void Build(bool emscriptenDownloadAllowed);
+		void AskEmscriptenDownload();
 
 		ImGui::FileBrowser fileDialog;
 		smart_ptr<mythread> fThread;
+		std::string fBuildMessage;
+		bool fDrawAskEmscriptenDownload;
 	};
 
 }

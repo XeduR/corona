@@ -280,7 +280,17 @@ using namespace Rtt;
 	};
 	
 	[self runLengthyOperationForWindow:[self window] delayProgressWindowBy:0 allowStop:YES withBlock:performBuild];
-	
+
+	if (! appDelegate.stopRequested && code == WebAppPackager::kEmscriptenRequired)
+	{
+		NSModalResponse downloadRet = [self showModalSheet:@"Building HTML5 App" message:[NSString stringWithExternalString:params->GetBuildMessage()] buttonLabels:@[@"Download", @"Cancel"] alertStyle:NSWarningAlertStyle helpURL:nil parentWindow:[self window] completionHandler:nil];
+		if (downloadRet == NSAlertSecondButtonReturn) return;
+
+		params->emscriptenDownloadAllowed = true;
+		params->SetBuildMessage(NULL);
+		[self runLengthyOperationForWindow:[self window] delayProgressWindowBy:0 allowStop:YES withBlock:performBuild];
+	}
+
 	if (appDelegate.stopRequested)
 	{
 		[self logEvent:@"build-stopped"];

@@ -221,7 +221,8 @@ CBuildResult appWebBuild(
 	const char *dstDir,
 	const Rtt::TargetDevice::Platform targetPlatform,
 	const char * targetos, bool isDistribution, int versionCode,
-	bool useStandartResources, bool createFBInstantArchive)
+	bool useStandartResources, bool createFBInstantArchive,
+	bool emscriptenDownloadAllowed)
 {
 	Rtt::WinPlatformServices *pServices = GetWinProperties()->GetServices();
 
@@ -263,6 +264,7 @@ CBuildResult appWebBuild(
 		targetPlatform, targetVersion,
 		Rtt::TargetDevice::kWebGenericBrowser, customBuildId,
 		NULL, bundleId, isDistribution, useStandartResources, NULL, createFBInstantArchive);
+	params.emscriptenDownloadAllowed = emscriptenDownloadAllowed;
 
 	// Select build template
 	Rtt::Runtime* runtimePointer = pSim->GetRuntime();
@@ -294,6 +296,13 @@ CBuildResult appWebBuild(
 		statusMessage.LoadString(GetStatusMessageResourceIdFor(code));
 
 		LogAnalytics( "web", "build-succeeded" );
+	}
+	else if (Rtt::WebAppPackager::kEmscriptenRequired == code)
+	{
+		// The caller shows this statement in its download question.
+		WinString statement;
+		statement.SetUTF8(params.GetBuildMessage());
+		statusMessage = statement.GetTCHAR();
 	}
 	else
 	{

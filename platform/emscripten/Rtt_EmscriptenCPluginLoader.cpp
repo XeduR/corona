@@ -15,15 +15,18 @@
 
 #include "emscripten/emscripten.h"
 
+#include <string>
+
 int Rtt::EmscriptenCPluginLoader::LualoadCInvoker(lua_State *L)
 {
+	// luaopen receives the name as written in require, as on other platforms; only the symbol lookup uses underscores.
 	const char* packageName = luaL_checkstring(L, 1);
-	packageName = luaL_gsub( L, packageName, ".", "_" );
-	lua_remove(L, 1);
+	std::string symbolName( luaL_gsub( L, packageName, ".", "_" ) );
+	lua_pop(L, 1);
 
 	return EM_ASM_INT({
 		return Module.ccall('luaopen_'+UTF8ToString($0), 'number', ['number'],[$1])
-	}, packageName, L );
+	}, symbolName.c_str(), L );
 }
 
 int Rtt::EmscriptenCPluginLoader::Loader(lua_State *L)
