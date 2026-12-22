@@ -6,6 +6,14 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
+TEMPLATES=(linuxtemplate_x64.tgz webtemplate.zip)
+SMOKE_TEST_PLATFORMS=(linux html5)
+
+if [ -z "${SKIP_WIN32_TEMPLATE:-}" ]; then
+	TEMPLATES+=(AppTemplates/Win32/Template.zip)
+	SMOKE_TEST_PLATFORMS+=(win32)
+fi
+
 source platform/linux/gh_action_sdk.sh
 bash platform/linux/gh_action_templates.sh
 
@@ -19,14 +27,14 @@ python3 platform/linux/package_release.py build "${SYSROOT_ARGUMENTS[@]}" --out 
 mkdir package-check
 tar -xzf output/Solar2D-Linux-*-x64.tgz -C package-check --strip-components=1
 
-for file in linuxtemplate_x64.tgz webtemplate.zip AppTemplates/Win32/Template.zip Native/Corona/android/resource/android-template.zip Native/Corona/android/lib/gradle/Corona.aar webview/Solar2DWebView SampleCode; do
+for file in "${TEMPLATES[@]}" Native/Corona/android/resource/android-template.zip Native/Corona/android/lib/gradle/Corona.aar webview/Solar2DWebView SampleCode; do
 	if [ ! -s "package-check/bin/Solar2D/Resources/$file" ]; then
 		echo "ERROR: The package has no Resources/$file." >&2
 		exit 1
 	fi
 done
 
-bash platform/linux/gh_action_smoke_test.sh package-check/bin/Solar2D/Solar2DSimulator linux html5 win32
+bash platform/linux/gh_action_smoke_test.sh package-check/bin/Solar2D/Solar2DSimulator "${SMOKE_TEST_PLATFORMS[@]}"
 
 APPIMAGE="output/Solar2D-Linux-$(cat build/version.txt)-x64.AppImage"
 bash platform/linux/gh_action_appimage.sh Solar2D.AppDir "$APPIMAGE"

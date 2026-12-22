@@ -1,0 +1,265 @@
+name: Linux Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      buildNumber:
+        description: "Build Number"
+        required: true
+        default: "9999"
+      buildYear:
+        description: "Build Year"
+        required: true
+        default: "2100"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUILD_NUMBER: ${{ github.event.inputs.buildNumber }}
+  YEAR: ${{ github.event.inputs.buildYear }}
+  SKIP_WIN32_TEMPLATE: 1 # only a Windows runner can build it
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  source-code:
+    name: Check out and process source code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - run: bash tools/GHAction/daily_env.sh
+      - name: Set daily build
+        run: bash platform/linux/gh_action_source.sh
+      - name: Upload Source bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: SourceCode
+          path: ./output
+          if-no-files-found: error
+
+  webtemplate:
+    needs: source-code
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get processed code
+        uses: actions/download-artifact@v8
+        with:
+          name: SourceCode
+          path: SourceCode
+      - name: Unpack source code
+        run: tar -xzf SourceCode/corona.tgz
+      - name: Get emsdk
+        uses: actions/checkout@v7
+        with:
+          repository: emscripten-core/emsdk
+          ref: 3acac70a551c321574732e5bfd67930244bb7151 # 2.0.34
+          path: emsdk
+      - name: Set up Python # Emscripten 2.0.34 is from 2021, and the Python of ubuntu-latest changes with the image
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Set up emsdk
+        run: |
+          ./emsdk/emsdk install 2.0.34
+          ./emsdk/emsdk activate 2.0.34
+      - name: Build webtemplate
+        working-directory: ./platform/emscripten/gmake
+        run: |
+          source ../../../emsdk/emsdk_env.sh
+          bash ./build_template.sh
+      - name: Copy result to output
+        run: |
+          mkdir -p output
+          cp -v platform/emscripten/webtemplate.zip output
+      - name: Upload webtemplate artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Webtemplate
+          path: ./output
+          if-no-files-found: error
+
+  android-template:
+    needs: source-code
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get processed code
+        uses: actions/download-artifact@v8
+        with:
+          name: SourceCode
+          path: SourceCode
+      - name: Unpack source code
+        run: tar -xzf SourceCode/corona.tgz
+      - name: Build Android template
+        run: JAVA_HOME="$JAVA_HOME_17_X64" bash platform/linux/gh_action_android_template.sh
+      - name: Upload Android template
+        uses: actions/upload-artifact@v7
+        with:
+          name: Native
+          path: ./output
+          if-no-files-found: error
+
+  linux: # The app template and the programs of the package, for every x86-64 system with glibc 2.31 or newer
+    needs: source-code
+    runs-on: ubuntu-latest
+    container: registry.gitlab.steamos.cloud/steamrt/sniper/sdk:3.0.20261110.268881@sha256:ee829e4437aa6470b1c094ce52b99f4723ac4b32ccd0c8e13e8750a9949d728c
+    steps:
+      - name: Get processed code
+        uses: actions/download-artifact@v8
+        with:
+          name: SourceCode
+          path: SourceCode
+      - name: Unpack source code
+        run: tar -xzf SourceCode/corona.tgz
+      - run: bash tools/GHAction/daily_env.sh
+      - name: Run build script
+        run: bash platform/linux/gh_action_build.sh
+      - name: Upload Linux-Template
+        uses: actions/upload-artifact@v7
+        with:
+          name: Linux-Template
+          path: ./output/template
+          if-no-files-found: error
+      - name: Upload build folder
+        uses: actions/upload-artifact@v7
+        with:
+          name: Linux-Build
+          path: ./output/build
+          if-no-files-found: error
+          retention-days: 5
+
+  linux-compile: # A build from source on the oldest and newest releases that setup_dev.sh supports
+    needs: source-code
+    name: linux-compile (${{ matrix.image }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ubuntu:22.04
+            optional: false
+          - image: ubuntu:26.04
+            optional: false
+          - image: debian:stable
+            optional: false
+          - image: fedora:latest
+            optional: true
+          - image: archlinux:latest
+            optional: true
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.optional }} # the newest compilers can break the build at any time
+    steps:
+      - name: Get processed code
+        uses: actions/download-artifact@v8
+        with:
+          name: SourceCode
+          path: SourceCode
+      - name: Unpack source code
+        run: tar -xzf SourceCode/corona.tgz
+      - name: Compile
+        run: docker run --rm --volume "$PWD:/corona" --workdir /corona --env DEBIAN_FRONTEND=noninteractive ${{ matrix.image }} bash platform/linux/gh_action_compile.sh
+
+  linux-package:
+    needs:
+      - source-code
+      - webtemplate
+      - android-template
+      - linux
+    runs-on: ubuntu-latest
+    container: registry.gitlab.steamos.cloud/steamrt/sniper/sdk:3.0.20261110.268881@sha256:ee829e4437aa6470b1c094ce52b99f4723ac4b32ccd0c8e13e8750a9949d728c # the image of the linux job, whose build folder this job continues
+    steps:
+      - name: Get processed code
+        uses: actions/download-artifact@v8
+        with:
+          name: SourceCode
+          path: SourceCode
+      - name: Unpack source code
+        run: tar -xzf SourceCode/corona.tgz
+      - run: bash tools/GHAction/daily_env.sh
+      - name: Get Webtemplate
+        uses: actions/download-artifact@v8
+        with:
+          name: Webtemplate
+          path: Webtemplate
+      - name: Get Android template
+        uses: actions/download-artifact@v8
+        with:
+          name: Native
+          path: Native
+      - name: Get Linux build folder
+        uses: actions/download-artifact@v8
+        with:
+          name: Linux-Build
+          path: Linux-Build
+      - run: mkdir docs
+      - name: Get Sample Code
+        uses: actions/checkout@v7
+        with:
+          repository: coronalabs/samples-coronasdk
+          path: docs/SampleCode
+      - name: Run package script
+        run: bash platform/linux/gh_action_package.sh
+      - name: Upload Linux Simulator
+        uses: actions/upload-artifact@v7
+        with:
+          name: Simulator-Linux
+          path: ./output
+          if-no-files-found: error
+
+  linux-flatpak:
+    needs:
+      - source-code
+      - webtemplate
+      - android-template
+      - linux
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get Webtemplate
+        uses: actions/download-artifact@v8
+        with:
+          name: Webtemplate
+          path: Webtemplate
+      - name: Get Android template
+        uses: actions/download-artifact@v8
+        with:
+          name: Native
+          path: Native
+      - name: Get Linux template
+        uses: actions/download-artifact@v8
+        with:
+          name: Linux-Template
+          path: Linux-Template
+      - name: Get Linux build folder
+        uses: actions/download-artifact@v8
+        with:
+          name: Linux-Build
+          path: Linux-Build
+      - name: Get processed code
+        uses: actions/download-artifact@v8
+        with:
+          name: SourceCode
+          path: SourceCode
+      - name: Unpack source code
+        run: tar -xzf SourceCode/corona.tgz
+      - run: bash tools/GHAction/daily_env.sh
+      - run: mkdir docs
+      - name: Get Sample Code
+        uses: actions/checkout@v7
+        with:
+          repository: coronalabs/samples-coronasdk
+          path: docs/SampleCode
+      - name: Run build script
+        run: bash platform/linux/gh_action_flatpak.sh
+      - name: Upload flatpak
+        uses: actions/upload-artifact@v7
+        with:
+          name: Flatpak
+          path: ./solar2d.flatpak
+          if-no-files-found: error

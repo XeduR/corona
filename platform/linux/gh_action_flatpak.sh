@@ -7,6 +7,11 @@ cd "$(dirname "$0")/../.."
 
 APP_ID="com.solar2d.simulator"
 FLATHUB="https://flathub.org/repo/flathub.flatpakrepo"
+SMOKE_TEST_PLATFORMS=(linux html5)
+
+if [ -z "${SKIP_WIN32_TEMPLATE:-}" ]; then
+	SMOKE_TEST_PLATFORMS+=(win32)
+fi
 
 sudo apt-get update
 sudo apt-get install -y flatpak flatpak-builder dbus xvfb
@@ -35,5 +40,5 @@ flatpak install --user --noninteractive ./flatpak-build/solar2d.flatpak
 flatpak run --command=/bin/sh $APP_ID -c '"$JAVA_HOME/bin/javac" -version'
 flatpak run --command=python3 $APP_ID -c 'import ctypes; ctypes.CDLL("libavahi-client.so.3")'
 
-xvfb-run -a -s "-screen 0 1280x960x24" dbus-run-session -- flatpak run --command=/bin/bash $APP_ID platform/linux/gh_action_smoke_test.sh /app/bin/Solar2D/Solar2DSimulator linux html5 win32
+xvfb-run -a -s "-screen 0 1280x960x24" dbus-run-session -- flatpak run --command=/bin/bash $APP_ID platform/linux/gh_action_smoke_test.sh /app/bin/Solar2D/Solar2DSimulator "${SMOKE_TEST_PLATFORMS[@]}"
 mv flatpak-build/solar2d.flatpak .
