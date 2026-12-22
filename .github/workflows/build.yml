@@ -218,7 +218,125 @@ jobs:
           name: Collected-ios-templates
           path: ./output
 
-  linux:
+  linux: # The app template and the programs of the package, for every x86-64 system with glibc 2.31 or newer
+    needs: source-code
+    runs-on: ubuntu-latest
+    container: registry.gitlab.steamos.cloud/steamrt/sniper/sdk:3.0.20261110.268881@sha256:ee829e4437aa6470b1c094ce52b99f4723ac4b32ccd0c8e13e8750a9949d728c
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Get processed code
+        uses: actions/download-artifact@v4
+        with:
+          name: SourceCode
+          path: SourceCode
+      - name: Unpack source code
+        run: tar -xzf SourceCode/corona.tgz
+      - run: bash tools/GHAction/daily_env.sh
+      - name: Run build script
+        run: bash platform/linux/gh_action_build.sh
+      - name: Upload Linux-Template
+        uses: actions/upload-artifact@v4
+        with:
+          name: Linux-Template
+          path: ./output/template
+          if-no-files-found: error
+      - name: Upload build folder
+        uses: actions/upload-artifact@v4
+        with:
+          name: Linux-Build
+          path: ./output/build
+          if-no-files-found: error
+          retention-days: 5
+
+  linux-compile: # A build from source on the oldest and newest releases that setup_dev.sh supports
+    needs: source-code
+    name: linux-compile (${{ matrix.image }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: ubuntu:22.04
+            optional: false
+          - image: ubuntu:26.04
+            optional: false
+          - image: debian:stable
+            optional: false
+          - image: fedora:latest
+            optional: true
+          - image: archlinux:latest
+            optional: true
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.optional }} # the newest compilers can break the build at any time, which must not block a release
+    steps:
+      - name: Get processed code
+        uses: actions/download-artifact@v4
+        with:
+          name: SourceCode
+          path: SourceCode
+      - name: Unpack source code
+        run: tar -xzf SourceCode/corona.tgz
+      - name: Compile
+        run: docker run --rm --volume "$PWD:/corona" --workdir /corona --env DEBIAN_FRONTEND=noninteractive ${{ matrix.image }} bash platform/linux/gh_action_compile.sh
+
+  linux-package: # Windows-Simulator makes the template of Windows apps and needs the one of Linux apps, so this is not part of the linux job
+    needs:
+      - source-code
+      - native
+      - webtemplate
+      - linux
+      - Windows-Simulator
+    runs-on: ubuntu-latest
+    container: registry.gitlab.steamos.cloud/steamrt/sniper/sdk:3.0.20261110.268881@sha256:ee829e4437aa6470b1c094ce52b99f4723ac4b32ccd0c8e13e8750a9949d728c # the image of the linux job, whose build folder this job continues
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Get processed code
+        uses: actions/download-artifact@v4
+        with:
+          name: SourceCode
+          path: SourceCode
+      - name: Unpack source code
+        run: tar -xzf SourceCode/corona.tgz
+      - run: bash tools/GHAction/daily_env.sh
+      - name: Get Webtemplate
+        uses: actions/download-artifact@v4
+        with:
+          name: Webtemplate
+          path: Webtemplate
+      - name: Get Native
+        uses: actions/download-artifact@v4
+        with:
+          name: Native
+          path: Native
+      - name: Get Windows app template
+        uses: actions/download-artifact@v4
+        with:
+          name: Win32-Template
+          path: Win32-Template
+      - name: Get Linux build folder
+        uses: actions/download-artifact@v4
+        with:
+          name: Linux-Build
+          path: Linux-Build
+      - run: mkdir docs
+      - name: Get Sample Code
+        uses: actions/checkout@v4
+        with:
+          repository: coronalabs/samples-coronasdk
+          path: docs/SampleCode
+      - name: Run package script
+        run: bash platform/linux/gh_action_package.sh
+      - name: Upload Linux Simulator
+        uses: actions/upload-artifact@v4
+        with:
+          name: Simulator-Linux
+          path: ./output
+          if-no-files-found: error
+
+  linux-snap:
     if: false
     needs:
       - source-code
@@ -253,11 +371,6 @@ jobs:
           path: docs/SampleCode
       - name: Run build script
         run: platform/linux/gh_action.sh
-      - name: Upload Linux-Template
-        uses: actions/upload-artifact@v4
-        with:
-          name: Linux-Template
-          path: ./output/linuxtemplate_x64.tgz
       - name: Upload snap
         uses: actions/upload-artifact@v4
         with:
@@ -269,6 +382,8 @@ jobs:
       - source-code
       - native
       - webtemplate
+      - linux
+      - Windows-Simulator
     runs-on: ubuntu-latest
     steps:
       - run: CDR="$(basename "$(pwd)")" ; cd .. ; rm -rf "$CDR" ; mkdir -p "$CDR" ; cd "$CDR"
@@ -282,6 +397,21 @@ jobs:
         with:
           name: Native
           path: Native
+      - name: Get Windows app template
+        uses: actions/download-artifact@v4
+        with:
+          name: Win32-Template
+          path: Win32-Template
+      - name: Get Linux template
+        uses: actions/download-artifact@v4
+        with:
+          name: Linux-Template
+          path: Linux-Template
+      - name: Get Linux build folder
+        uses: actions/download-artifact@v4
+        with:
+          name: Linux-Build
+          path: Linux-Build
       - name: Get processed code
         uses: actions/download-artifact@v4
         with:
@@ -289,7 +419,7 @@ jobs:
           path: SourceCode
       - name: Unpack source code
         run: tar -xzf SourceCode/corona.tgz
-      - run: ./tools/GHAction/daily_env.sh
+      - run: bash tools/GHAction/daily_env.sh
       - run: mkdir docs
       - name: Get Sample Code
         uses: actions/checkout@v4
@@ -297,14 +427,13 @@ jobs:
           repository: coronalabs/samples-coronasdk
           path: docs/SampleCode
       - name: Run build script
-        run: platform/linux/gh_action_flatpak.sh
-        continue-on-error: true
-      - run: touch solar2d.flatpak
+        run: bash platform/linux/gh_action_flatpak.sh
       - name: Upload flatpak
         uses: actions/upload-artifact@v4
         with:
           name: Flatpak
           path: ./solar2d.flatpak
+          if-no-files-found: error
 
   CoronaCards-Android:
     needs: native
@@ -393,7 +522,7 @@ jobs:
       - collect-ios-templates
       - native
       - webtemplate
-      # - linux
+      - linux
     if: (! failure() && ! cancelled())
     runs-on: xcode-27
     steps:
@@ -423,13 +552,11 @@ jobs:
       - name: Put webtemplate in place
         run: cp -v Webtemplate/webtemplate.zip platform/resources/
       - name: Get Linux template
-        if: false
         uses: actions/download-artifact@v4
         with:
           name: Linux-Template
           path: Linux-Template
       - name: Put linux in place
-        if: false
         run: |
           cp -v Linux-Template/linuxtemplate_x64.tgz platform/resources/
       - run: mkdir docs
@@ -555,7 +682,7 @@ jobs:
       - source-code
       - native
       - webtemplate
-      # - linux
+      - linux
     runs-on: windows-2022
     steps:
       - name: Get processed code
@@ -595,13 +722,11 @@ jobs:
         run: |
           curl -sL https://github.com/coronalabs/binary-data/releases/download/1.0/nxtemplate > platform/resources/nxtemplate
       - name: Get Linux template
-        if: false
         uses: actions/download-artifact@v4
         with:
           name: Linux-Template
           path: Linux-Template
       - name: Put linux template in place
-        if: false
         run: |
           cp -v Linux-Template/linuxtemplate_x64.tgz platform/resources/
         shell: bash
@@ -670,6 +795,12 @@ jobs:
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      - name: Upload Windows app template
+        uses: actions/upload-artifact@v4
+        with:
+          name: Win32-Template
+          path: platform/windows/Bin/Corona/Resources/AppTemplates/Win32/Template.zip
+          if-no-files-found: error
       - name: Copy Simulator
         run: |
           mkdir output
@@ -684,7 +815,7 @@ jobs:
   publish-snap:
     runs-on: ubuntu-latest
     needs:
-      - linux
+      - linux-snap
       - release
     steps:
       - uses: actions/download-artifact@v4
@@ -716,7 +847,10 @@ jobs:
     needs:
       - Windows-Simulator
       - macOS-Simulator
-      # - linux
+      - linux
+      - linux-compile
+      - linux-package
+      - webtemplate
       - CoronaCards-Android
       - CoronaCards-iOS
       - CoronaCards-iOS-angle
@@ -750,8 +884,16 @@ jobs:
           path: Native
       - uses: actions/download-artifact@v4
         with:
-          name: Flatpak
-          path: Flatpak
+          name: Simulator-Linux
+          path: Simulator-Linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: Linux-Template
+          path: Linux-Template
+      - uses: actions/download-artifact@v4
+        with:
+          name: Webtemplate
+          path: Webtemplate
       - uses: actions/download-artifact@v4
         if: false
         with:
@@ -763,6 +905,10 @@ jobs:
           mkdir artifacts
           mv Simulator-macOS/Corona-${{ env.YEAR }}.${{ env.BUILD }}.dmg artifacts/Solar2D-macOS-${{ env.YEAR }}.${{ env.BUILD }}.dmg
           mv Simulator-Windows/Corona-${{ env.BUILD }}.msi artifacts/Solar2D-Windows-${{ env.YEAR }}.${{ env.BUILD }}.msi
+          mv Simulator-Linux/Solar2D-Linux-${{ env.YEAR }}.${{ env.BUILD }}-x64.tgz artifacts/
+          mv Simulator-Linux/Solar2D-Linux-${{ env.YEAR }}.${{ env.BUILD }}-x64.AppImage artifacts/
+          mv Linux-Template/linuxtemplate_x64.tgz artifacts/LinuxTemplate-x64-${{ env.YEAR }}.${{ env.BUILD }}.tgz
+          mv Webtemplate/webtemplate.zip artifacts/WebTemplate-${{ env.YEAR }}.${{ env.BUILD }}.zip
           mv CoronaCards-iOS/CoronaCards.framework.zip artifacts/CoronaCards-iOS-${{ env.YEAR }}.${{ env.BUILD }}.zip
           mv CoronaCards-iOS-angle/CoronaCards-angle.zip artifacts/CoronaCards-iOS-MetalANGLE-${{ env.YEAR }}.${{ env.BUILD }}.zip
           mv CoronaCards-Android/CoronaCardsAndroidAAR.zip artifacts/CoronaCards-Android-${{ env.YEAR }}.${{ env.BUILD }}.zip
@@ -821,7 +967,7 @@ jobs:
     needs:
       - Windows-Simulator
       - macOS-Simulator
-      # - linux
+      - linux-package
       - CoronaCards-Android
       - CoronaCards-iOS
       - release

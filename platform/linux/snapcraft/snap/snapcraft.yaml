@@ -164,6 +164,7 @@ parts:
       chmod -c -R a+r .      
     build-packages:
       - libcurl4-openssl-dev
+      - libevent-dev
       - libfreetype6-dev
       - libgl1-mesa-dev
       - libglu1-mesa-dev
@@ -184,6 +185,10 @@ parts:
       - libpulse-dev
     stage-packages:
       - libcurl4
+      - libevent-core-2.1-7t64
+      - libevent-extra-2.1-7t64
+      - libevent-openssl-2.1-7t64
+      - libevent-pthreads-2.1-7t64
       - libfreetype6
       - libgl1
       - libjpeg8

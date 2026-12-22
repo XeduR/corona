@@ -1,56 +1,39 @@
 #!/bin/bash
-(
-set -ex
+set -euo pipefail
+
+# Writes solar2d.flatpak from the source tree and the artifacts of the other jobs, on an Ubuntu runner.
 
 cd "$(dirname "$0")/../.."
 
-sudo apt install flatpak -y
+APP_ID="com.solar2d.simulator"
+FLATHUB="https://flathub.org/repo/flathub.flatpakrepo"
 
-# Add the Flathub repository
-sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+sudo apt-get update
+sudo apt-get install -y flatpak flatpak-builder dbus xvfb
 
-sudo flatpak install flathub org.flatpak.Builder -y
-sudo flatpak install flathub org.freedesktop.Platform//21.08 -y
-sudo flatpak install org.freedesktop.Sdk//21.08 -y
-
-rm -rf docs/SampleCode/.git docs/SampleCode/.gitignore
-
-if [ -e Webtemplate/webtemplate.zip ]
-then
-    cp -v Webtemplate/webtemplate.zip platform/resources/webtemplate.zip
+# Flatpak needs user namespaces, which Ubuntu 24.04 and later keep from programs without an AppArmor profile.
+if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+	sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 fi
 
-if [ -e Native/CoronaNative.tar.gz ]
-then
-    tar -xvzf Native/CoronaNative.tar.gz CoronaEnterprise/Corona/android/resource/android-template.zip CoronaEnterprise/Corona/android/lib/gradle/Corona.aar
-fi
+bash platform/linux/gh_action_templates.sh
 
+rm -rf flatpak-build solar2d.flatpak
+mkdir flatpak-build
+cp platform/linux/flatpak/$APP_ID.yml flatpak-build/
+cp Linux-Template/linuxtemplate_x64.tgz flatpak-build/
+tar -xf Linux-Build/build.tar -C flatpak-build --strip-components=2 build/Resources/webview
+sed -i -e "s|'2100'|'${YEAR:-2100}'|" -e "s|'9999'|'${BUILD_NUMBER:-9999}'|" flatpak-build/$APP_ID.yml
 
-rm -rf ./*.flatpak
-mkdir -p .flatpak
-cp -Rv platform/linux/flatpak/* ./.flatpak
-cd .flatpak
+flatpak remote-add --user --if-not-exists flathub "$FLATHUB"
+flatpak-builder --user --install-deps-from=flathub --state-dir=flatpak-build/state --repo=flatpak-build/repo flatpak-build/app flatpak-build/$APP_ID.yml
+flatpak build-bundle --runtime-repo="$FLATHUB" flatpak-build/repo flatpak-build/solar2d.flatpak $APP_ID
 
-YML="com.solar2d.simulator.yml" 
+flatpak install --user --noninteractive ./flatpak-build/solar2d.flatpak
 
-sed -i "s|2100|${YEAR:=2100}|" "${YML}"
-if [[ "${BUILD_NUMBER:=9999}" == "9999" ]]
-then
-    sed -i "s|stable|devel|"  "${YML}"
-    if [ "$GITHUB_SHA" ]
-    then
-         sed -i "s|9999|9999.${GITHUB_SHA::7}|" "${YML}"
-    fi
-else
-    sed -i "s|9999|$BUILD_NUMBER|" "${YML}"
-fi
+# Android builds need this JDK, and Corona Live Server loads the client library of Avahi from the runtime.
+flatpak run --command=/bin/sh $APP_ID -c '"$JAVA_HOME/bin/javac" -version'
+flatpak run --command=python3 $APP_ID -c 'import ctypes; ctypes.CDLL("libavahi-client.so.3")'
 
-# build flat app and put it in a repo
-flatpak run org.flatpak.Builder --force-clean --repo repo build-dir "${YML}"
-
-# Create a single-file bundle from a local repository
-flatpak build-bundle ./repo solar2d.flatpak com.solar2d.simulator 
-
-cp -v solar2d.flatpak ../
-
-)
+xvfb-run -a -s "-screen 0 1280x960x24" dbus-run-session -- flatpak run --command=/bin/bash $APP_ID platform/linux/gh_action_smoke_test.sh /app/bin/Solar2D/Solar2DSimulator linux html5 win32
+mv flatpak-build/solar2d.flatpak .
