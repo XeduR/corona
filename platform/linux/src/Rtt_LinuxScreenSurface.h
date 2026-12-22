@@ -21,6 +21,9 @@ namespace Rtt
 		Rtt_CLASS_NO_COPIES(LinuxScreenSurface)
 
 	public:
+		/// The samples per pixel to ask OpenGL for, then one less until it agrees, as on Windows
+		static const int kMaxSamples = 4;
+
 		LinuxScreenSurface();
 		virtual ~LinuxScreenSurface();
 		virtual void SetCurrent() const;
@@ -30,6 +33,8 @@ namespace Rtt
 		virtual DeviceOrientation::Type GetOrientation() const;
 		virtual S32 DeviceWidth() const;
 		virtual S32 DeviceHeight() const;
+		virtual S32 AdaptiveWidth() const;
+		virtual S32 AdaptiveHeight() const;
 		void setWindow(void *ctx) { fContext = (SolarAppContext*) ctx; }
 		void getWindowSize(int *w, int *h);
 

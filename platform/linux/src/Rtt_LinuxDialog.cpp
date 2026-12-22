@@ -11,6 +11,8 @@
 #include "Rtt_LinuxDialog.h"
 #include "Rtt_LinuxUtils.h"
 #include "Rtt_LinuxApp.h"
+#include "Rtt_LinuxAppWindow.h"
+#include "Rtt_LinuxSimulatedDevice.h"
 #include "Rtt_LinuxSimulatorView.h"
 #include "Rtt_Version.h"
 #include "Rtt_FileSystem.h"
@@ -20,6 +22,7 @@
 #include <dirent.h>
 #include <unistd.h>
 #include <pwd.h>
+#include <set>
 
 using namespace std;
 
@@ -60,6 +63,9 @@ namespace Rtt
 				glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 				glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); // This is required on WebGL for non power-of-two textures
 				glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE); // Same
+
+				// The engine leaves the alignment of its last upload.
+				glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 				glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, *w, *h, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
 
 				*out_texture = image_texture;
@@ -71,9 +77,9 @@ namespace Rtt
 		return false;
 	}
 
-	void DrawActivity()
+	void DrawActivity(const ImVec2& center)
 	{
-		Window::MoveToCenter();
+		ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
 
 		ImGui::Begin("##DrawActivity", NULL, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoBackground);
 		ImGuiWindow* window = ImGui::GetCurrentWindow();
@@ -127,17 +133,25 @@ namespace Rtt
 		fWindow = SDL_CreateWindow(title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, flags);
 		fGLcontext = SDL_GL_CreateContext(fWindow);
 
+		// A click on the window behind would otherwise hide the dialog.
+		if (window && (SDL_GetWindowFlags(window) & SDL_WINDOW_SHOWN))
+		{
+			SDL_SetWindowModalFor(fWindow, window);
+		}
+
 		fImCtx = ImGui::CreateContext();
 		ImGui::SetCurrentContext(fImCtx);
 
 		ImGuiIO& io = ImGui::GetIO(); (void)io;
 		io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;       // Enable Keyboard Controls
+		io.IniFilename = NULL;		// the working folder is the project's
 
 		SetStyle();
+		fFont.Init();
 
 		// Setup Platform/Renderer backends
 		ImGui_ImplSDL2_InitForOpenGL(fWindow, fGLcontext);
-		const char* glsl_version = "#version 130";
+		const char* glsl_version = "#version 120";
 		ImGui_ImplOpenGL3_Init(glsl_version);
 
 		// restore state
@@ -147,7 +161,22 @@ namespace Rtt
 
 	Window::~Window()
 	{
+		// save state
+		window = SDL_GL_GetCurrentWindow();
+		glcontext = SDL_GL_GetCurrentContext();
+		imctx = ImGui::GetCurrentContext();
+
+		SDL_GL_MakeCurrent(fWindow, fGLcontext);
+		ImGui::SetCurrentContext(fImCtx);
+		ImGui_ImplOpenGL3_Shutdown();
+		ImGui_ImplSDL2_Shutdown();
 		ImGui::DestroyContext(fImCtx);
+
+		// restore state
+		SDL_GL_MakeCurrent(window, glcontext);
+		ImGui::SetCurrentContext(imctx);
+
+		SDL_GL_DeleteContext(fGLcontext);
 		SDL_DestroyWindow(fWindow);
 	}
 
@@ -210,8 +239,13 @@ namespace Rtt
 		ImGui::EndFrame();
 
 		ImGui::Render();
-		ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-		SDL_GL_SwapWindow(fWindow);
+
+		// The next frame shows the text with the letters that this one lacks.
+		if (!fFont.AddMissingLetters())
+		{
+			ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+			SDL_GL_SwapWindow(fWindow);
+		}
 
 		// restore state
 		SDL_GL_MakeCurrent(window, glcontext);
@@ -225,7 +259,10 @@ namespace Rtt
 
 		if (evt.type == SDL_WINDOWEVENT && evt.window.event == SDL_WINDOWEVENT_CLOSE && evt.window.windowID == SDL_GetWindowID(fWindow))
 		{
-			PushEvent(sdl::onCloseDialog);
+			if (CanClose())
+			{
+				PushEvent(sdl::onCloseDialog);
+			}
 			goto done;
 		}
 
@@ -236,6 +273,10 @@ namespace Rtt
 		case SDL_MOUSEBUTTONDOWN:
 		case SDL_MOUSEBUTTONUP:
 		case 	SDL_MOUSEWHEEL:
+		case SDL_KEYDOWN:
+		case SDL_KEYUP:
+		case SDL_TEXTINPUT:
+		case SDL_WINDOWEVENT:
 			if (evt.window.windowID != SDL_GetWindowID(fWindow))
 			{
 				goto done;
@@ -306,7 +347,7 @@ namespace Rtt
 			ImGui::SetCursorPosX((window_size.x - ImGui::CalcTextSize(s.c_str()).x) * 0.5f);
 			ImGui::TextUnformatted(s.c_str());
 
-			s = Rtt_STRING_BUILD;
+			s = Rtt_STRING_BUILD " (" Rtt_STRING_BUILD_DATE ")";
 			ImGui::SetCursorPosX((window_size.x - ImGui::CalcTextSize(s.c_str()).x) * 0.5f);
 			ImGui::TextUnformatted(s.c_str());
 
@@ -383,357 +424,66 @@ namespace Rtt
 	}
 
 	//
-	// Menu
-	//
-
-	DlgMenu::DlgMenu(const std::string& appName)
-	{
-		fIsMainMenu = appName == "homescreen";
-	}
-
-	void DlgMenu::Draw()
-	{
-		ImGuiIO& io = ImGui::GetIO();
-		bool ctrl = ImGui::IsKeyDown(ImGuiKey_LeftCtrl) | ImGui::IsKeyDown(ImGuiKey_RightCtrl);
-		bool shift = ImGui::IsKeyDown(ImGuiKey_LeftShift) | ImGui::IsKeyDown(ImGuiKey_RightShift);
-		bool alt = ImGui::IsKeyDown(ImGuiKey_LeftAlt) | ImGui::IsKeyDown(ImGuiKey_RightAlt);
-
-		if (fIsMainMenu)
-		{
-			// hot keys
-			if (ctrl && !shift && !alt)
-			{
-				if (ImGui::IsKeyPressed(ImGuiKey_N, false))
-				{
-					PushEvent(sdl::OnNewProject);
-				}
-				else if (ImGui::IsKeyPressed(ImGuiKey_O, false))
-				{
-					PushEvent(sdl::OnOpenProject);
-				}
-				else if (ImGui::IsKeyPressed(ImGuiKey_R, false))
-				{
-					PushEvent(sdl::OnRelaunchLastProject);
-				}
-				else if (ImGui::IsKeyPressed(ImGuiKey_Q, false))
-				{
-					PushEvent(SDL_QUIT);
-				}
-			}
-
-			// main menu
-			if (ImGui::BeginMainMenuBar())
-			{
-				// main menu
-				if (ImGui::BeginMenu("File"))
-				{
-					if (ImGui::MenuItem("New Project...", "Ctrl+N"))
-					{
-						PushEvent(sdl::OnNewProject);
-					}
-					if (ImGui::MenuItem("Open Project...", "Ctrl+O"))
-					{
-						PushEvent(sdl::OnOpenProject);
-					}
-					ImGui::Separator();
-					if (ImGui::MenuItem("Relaunch Last Project", "Ctrl+R"))
-					{
-						PushEvent(sdl::OnRelaunchLastProject);
-					}
-					ImGui::Separator();
-					if (ImGui::MenuItem("Preferences...", NULL))
-					{
-						PushEvent(sdl::OnOpenPreferences);
-					}
-					ImGui::Separator();
-					if (ImGui::MenuItem("Exit", "Ctrl+Q"))
-					{
-						PushEvent(SDL_QUIT);
-					}
-					ImGui::EndMenu();
-				}
-
-				// main menu
-				if (ImGui::BeginMenu("Help"))
-				{
-					if (ImGui::MenuItem("Online Documentation...", NULL))
-					{
-						PushEvent(sdl::OnOpenDocumentation);
-					}
-					if (ImGui::MenuItem("Sample projects...", NULL))
-					{
-						PushEvent(sdl::OnOpenSampleProjects);
-					}
-					ImGui::Separator();
-					if (ImGui::MenuItem("About Simulator...", NULL))
-					{
-						PushEvent(sdl::OnAbout);
-					}
-					ImGui::EndMenu();
-				}
-				fMenuSize = ImGui::GetWindowSize();
-				ImGui::EndMainMenuBar();
-			}
-		}
-		else
-		{
-			// project menu
-
-			// shortcuts
-			if (ctrl && !shift && !alt && ImGui::IsKeyPressed(ImGuiKey_N, false))
-			{
-				PushEvent(sdl::OnNewProject);
-			}
-			else if (ctrl && !shift && !alt && ImGui::IsKeyPressed(ImGuiKey_O, false))
-			{
-				PushEvent(sdl::OnOpenProject);
-			}
-			else if (ctrl && !shift && !alt && ImGui::IsKeyPressed(ImGuiKey_R, false))
-			{
-				PushEvent(sdl::OnRelaunch);
-			}
-			else if (ctrl && !shift && !alt && ImGui::IsKeyPressed(ImGuiKey_W, false))
-			{
-				PushEvent(sdl::OnCloseProject);
-			}
-			else if (ctrl && shift && !alt && ImGui::IsKeyPressed(ImGuiKey_O, false))
-			{
-				PushEvent(sdl::OnOpenInEditor);
-			}
-			else if (ctrl && !shift && !alt && ImGui::IsKeyPressed(ImGuiKey_Q, false))
-			{
-				PushEvent(SDL_QUIT);
-			}
-			// Suspend
-			else if (ctrl && !shift && !alt && ImGui::IsKeyPressed(ImGuiKey_DownArrow, false))
-			{
-				if (app->IsSuspended())
-					app->Resume();
-				else
-					app->Pause();
-			}
-			// Back
-			else if (alt && !shift && !alt && ImGui::IsKeyPressed(ImGuiKey_LeftArrow, false))
-			{
-				PushEvent(sdl::OnCloseProject);
-			}
-			// Build Android
-			else if (ctrl && !shift && !alt && ImGui::IsKeyPressed(ImGuiKey_B, false))
-			{
-				PushEvent(sdl::OnBuildAndroid);
-			}
-			// Build Linux
-			else if (ctrl && shift && alt && ImGui::IsKeyPressed(ImGuiKey_B, false))
-			{
-				PushEvent(sdl::OnBuildLinux);
-			}
-			// Build HTML5
-			else if (ctrl && !shift && alt && ImGui::IsKeyPressed(ImGuiKey_B, false))
-			{
-				PushEvent(sdl::OnBuildHTML5);
-			}
-			// ZoomIn
-			else if (ctrl && !shift && !alt && ImGui::IsKeyPressed(ImGuiKey_Equal, false))
-			{
-				PushEvent(sdl::OnZoomIn);
-			}
-			// ZoomOut
-			else if (ctrl && !shift && !alt && ImGui::IsKeyPressed(ImGuiKey_Minus, false))
-			{
-				PushEvent(sdl::OnZoomOut);
-			}
-
-
-			if (ImGui::BeginMainMenuBar())
-			{
-				// project menu
-				if (ImGui::BeginMenu("File"))
-				{
-					if (ImGui::MenuItem("New Project...", "Ctrl+N"))
-					{
-						PushEvent(sdl::OnNewProject);
-					}
-					if (ImGui::MenuItem("Open Project...", "Ctrl+O"))
-					{
-						PushEvent(sdl::OnOpenProject);
-					}
-					ImGui::Separator();
-
-					if (ImGui::BeginMenu("Build"))
-					{
-						if (ImGui::MenuItem("Android...", "Ctrl+B"))
-						{
-							PushEvent(sdl::OnBuildAndroid);
-						}
-						if (ImGui::MenuItem("HTML5...", "Ctrl+Alt+B"))
-						{
-							PushEvent(sdl::OnBuildHTML5);
-						}
-						if (ImGui::MenuItem("Linux...", "Ctrl+Shift+Alt+B"))
-						{
-							PushEvent(sdl::OnBuildLinux);
-						}
-						ImGui::EndMenu();
-					}
-
-					if (ImGui::MenuItem("Open in Editor", "Ctrl+Shift+O"))
-					{
-						PushEvent(sdl::OnOpenInEditor);
-					}
-					if (ImGui::MenuItem("Show Project Files", NULL))
-					{
-						PushEvent(sdl::OnShowProjectFiles);
-					}
-					if (ImGui::MenuItem("Show Project Sandbox", NULL))
-					{
-						PushEvent(sdl::OnShowProjectSandbox);
-					}
-					ImGui::Separator();
-					if (ImGui::MenuItem("Clear Project Sandbox", NULL))
-					{
-						PushEvent(sdl::OnClearProjectSandbox);
-					}
-					ImGui::Separator();
-					if (ImGui::MenuItem("Relaunch", "Ctrl+R"))
-					{
-						PushEvent(sdl::OnRelaunch);
-					}
-					if (ImGui::MenuItem("Close Project", "Ctrl+W"))
-					{
-						PushEvent(sdl::OnCloseProject);
-					}
-					if (ImGui::MenuItem("Preferences...", NULL))
-					{
-						PushEvent(sdl::OnOpenPreferences);
-					}
-					ImGui::Separator();
-					if (ImGui::MenuItem("Exit", "Ctrl+Q"))
-					{
-						PushEvent(SDL_QUIT);
-					}
-					ImGui::EndMenu();
-				}
-
-				// project menu
-				if (ImGui::BeginMenu("Hardware"))
-				{
-					if (ImGui::MenuItem("Rotate Left", "Ctrl+Left"))
-					{
-						PushEvent(sdl::OnRotateLeft);
-					}
-					if (ImGui::MenuItem("Rotate Right", "Ctrl+Right"))
-					{
-						PushEvent(sdl::OnRotateRight);
-					}
-					if (ImGui::MenuItem("Shake", "Ctrl+Up"))
-					{
-						PushEvent(sdl::OnShake);
-					}
-					ImGui::Separator();
-					if (ImGui::MenuItem("Back", "Alt+Left"))
-					{
-						PushEvent(sdl::OnCloseProject);
-					}
-
-					ImGui::Separator();
-					if (ImGui::MenuItem(app->IsSuspended() ? "Resume" : "Suspend", "Ctrl+Down"))
-					{
-						if (app->IsSuspended())
-							app->Resume();
-						else
-							app->Pause();
-					}
-
-					ImGui::EndMenu();
-				}
-
-				// project menu
-				if (ImGui::BeginMenu("View"))
-				{
-					if (ImGui::MenuItem("Zoom In", "Ctrl+Plus"))
-					{
-						PushEvent(sdl::OnZoomIn);
-					}
-					if (ImGui::MenuItem("Zoom Out", "Ctrl+Minus"))
-					{
-						PushEvent(sdl::OnZoomOut);
-					}
-					ImGui::Separator();
-					if (ImGui::MenuItem("Welcome screen", NULL))
-					{
-						PushEvent(sdl::OnCloseProject);
-					}
-					if (ImGui::MenuItem("Console", NULL))
-					{
-						PushEvent(sdl::OnSetFocusConsole);
-					}
-					ImGui::Separator();
-
-					if (ImGui::MenuItem("View As..."))
-					{
-						PushEvent(sdl::OnViewAs);
-					}
-					ImGui::EndMenu();
-				}
-
-				// project menu
-				if (ImGui::BeginMenu("Help"))
-				{
-					if (ImGui::MenuItem("Online Documentation...", NULL))
-					{
-						PushEvent(sdl::OnOpenDocumentation);
-					}
-					if (ImGui::MenuItem("Sample projects...", NULL))
-					{
-						PushEvent(sdl::OnOpenSampleProjects);
-					}
-					ImGui::Separator();
-					if (ImGui::MenuItem("About Simulator...", NULL))
-					{
-						PushEvent(sdl::OnAbout);
-					}
-					ImGui::EndMenu();
-				}
-				fMenuSize = ImGui::GetWindowSize();
-				ImGui::EndMainMenuBar();
-			}
-		}
-	}
-
-	//
 	// DlgNewProject
 	//
 
 	DlgNewProject::DlgNewProject(const std::string& title, int w, int h)
 		: Window(title, w, h)
-		, fileDialog(ImGuiFileBrowserFlags_SelectDirectory | ImGuiFileBrowserFlags_CreateNewDir)
+		, fileDialog(ImGuiFileBrowserFlags_SelectDirectory | ImGuiFileBrowserFlags_CreateNewDir | ImGuiFileBrowserFlags_CloseOnEsc)
+		, fRootFolder(string(GetHomePath()) + "/Documents/Solar2D Projects")
+		, fFocusedInput(fApplicationNameInput)
 		, fTemplateIndex(0)
-		, fSizeIndex(0)
 		, fOrientationIndex(0)
 	{
 		*fApplicationNameInput = 0;
-		*fProjectDirInput = 0;
-		strcpy(fWidthInput, "320");
-		strcpy(fHeightInput, "480");
+		SelectScreenSize(0);
 
-		struct passwd* pw = getpwuid(getuid());
-		const char* homedir = pw->pw_dir;
-		fProjectDir = string(homedir);
-		fProjectDir += LUA_DIRSEP;
-		fProjectDir += "Documents";
-		fProjectDir += LUA_DIRSEP;
-		fProjectDir += "Solar2D Projects";
-		if (!Rtt_IsDirectory(fProjectDir.c_str()))
-		{
-			int rc = Rtt_MakeDirectory(fProjectDir.c_str());
-			if (!rc)
-			{
-				Rtt_LogException("Failed to create %s\n", fProjectDir.c_str());
-			}
-		}
-
-		fileDialog.SetTitle("Browse For Folder");
+		fileDialog.SetTitle("Select the root folder that your Solar2D project folder will be created under.");
 		fileDialog.SetWindowSize(w, h);
+	}
+
+	void DlgNewProject::SelectScreenSize(int index)
+	{
+		fSizeIndex = index;
+
+		if (index == 0)
+		{
+			strcpy(fWidthInput, "320");
+			strcpy(fHeightInput, "480");
+		}
+		else if (index == 1)
+		{
+			strcpy(fWidthInput, "768");
+			strcpy(fHeightInput, "1024");
+		}
+	}
+
+	static string Trim(const string& text)
+	{
+		const char* kSpaces = " \t";
+		const size_t first = text.find_first_not_of(kSpaces);
+		return first == string::npos ? "" : text.substr(first, text.find_last_not_of(kSpaces) - first + 1);
+	}
+
+	void DlgNewProject::TakeFocus(const char* input)
+	{
+		if (fFocusedInput == input)
+		{
+			ImGui::SetKeyboardFocusHere();
+			fFocusedInput = NULL;
+		}
+	}
+
+	string DlgNewProject::GetProjectPath() const
+	{
+		const string name = Trim(fApplicationNameInput);
+		return name.empty() ? fRootFolder : (filesystem::path(fRootFolder) / name).string();
+	}
+
+	// Lets only digits into an input field.
+	static int FilterDigits(ImGuiInputTextCallbackData* data)
+	{
+		return data->EventChar >= '0' && data->EventChar <= '9' ? 0 : 1;
 	}
 
 	void DlgNewProject::Draw()
@@ -741,11 +491,12 @@ namespace Rtt
 		begin();
 		if (ImGui::Begin("##DlgNewProject", NULL, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize))
 		{
+			// The Escape key that closes the folder dialog is not for this one.
+			const bool isBrowsing = fileDialog.IsOpened();
 			fileDialog.Display();
 			if (fileDialog.HasSelected())
 			{
-				fProjectDir = fileDialog.GetSelected().string();
-				strncpy(fProjectDirInput, fProjectDir.c_str(), sizeof(fProjectDirInput) - 1);
+				fRootFolder = fileDialog.GetSelected().string();
 				fileDialog.ClearSelected();
 			}
 
@@ -754,27 +505,31 @@ namespace Rtt
 
 			ImGui::Dummy(ImVec2(10, 10));
 
-			ImGui::PushItemWidth(350);		// input field width
+			ImGui::PushItemWidth(400);		// input field width
 
-			s = "   Application Name :";
+			s = "Application Name :";
 			float label_width = ImGui::CalcTextSize(s.c_str()).x;
+			ImGui::AlignTextToFramePadding();
 			ImGui::TextUnformatted(s.c_str());
 			ImGui::SameLine();
 			ImGui::SetCursorPosX(label_width + 20);
-			ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 2);	// hack
-			ImGui::InputText("##ApplicationName", fApplicationNameInput, sizeof(fApplicationNameInput), ImGuiInputTextFlags_CharsNoBlank);
 
-			s = "   Project Folder: ";
-			strncpy(fProjectDirInput, fProjectDir.c_str(), sizeof(fProjectDirInput) - 1);
+			TakeFocus(fApplicationNameInput);
+			ImGui::InputText("##ApplicationName", fApplicationNameInput, sizeof(fApplicationNameInput));
+
+			s = "Project Folder :";
+			ImGui::AlignTextToFramePadding();
+			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + label_width - ImGui::CalcTextSize(s.c_str()).x);
 			ImGui::TextUnformatted(s.c_str());
 			ImGui::SameLine();
 			ImGui::SetCursorPosX(label_width + 20);
-			ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 2);	// hack
-			ImGui::InputText("##ProjectFolder", fProjectDirInput, sizeof(fProjectDirInput));
+
+			string projectPath = GetProjectPath();
+			ImGui::InputText("##ProjectFolder", &projectPath[0], projectPath.size() + 1, ImGuiInputTextFlags_ReadOnly);
 			ImGui::SameLine();
 			if (ImGui::Button("Browse..."))
 			{
-				fileDialog.SetPwd(fProjectDir);
+				fileDialog.SetPwd(fRootFolder);
 				fileDialog.Open();
 			}
 			ImGui::PopItemWidth();
@@ -784,95 +539,81 @@ namespace Rtt
 			float yGroup1 = ImGui::GetCursorPosY();
 			ImGui::TextUnformatted("Project Template");
 			ImGui::RadioButton("Blank", &fTemplateIndex, 0);
-			ImGui::TextUnformatted("   Creates a project folder with an empty \"main.lua\"");
+			ImGui::TextUnformatted("   Creates a project folder with an empty \"main.lua\" file.");
 			ImGui::RadioButton("Tab Bar Application", &fTemplateIndex, 1);
-			ImGui::TextUnformatted("   Multiscreen application using a Tab Bar for");
+			ImGui::TextUnformatted("   Multiscreen application using a Tab Bar for navigation.");
 			ImGui::RadioButton("Physics Based Game", &fTemplateIndex, 2);
-			ImGui::TextUnformatted("   Application using the physics and composer");
-			ImGui::RadioButton("eBook", &fTemplateIndex, 3);
-			ImGui::TextUnformatted("   Multi-page interface using the composer");
+			ImGui::TextUnformatted("   Application using the physics and composer APIs.");
 
-			float x = 400;
+			// The eBook template is made for the screen of a tablet.
+			if (ImGui::RadioButton("eBook", &fTemplateIndex, 3))
+			{
+				SelectScreenSize(1);
+			}
+
+			ImGui::TextUnformatted("   Multi-page interface using the composer API.");
+
+			const float templatesEnd = ImGui::GetCursorPosY();
+			float x = 450;
 			ImGui::SetCursorPosY(yGroup1);
 
 			// project template combo
 			ImGui::SetCursorPosX(x);
 			ImGui::TextUnformatted("Upright Screen Size");
-			const char* templates[] = { "Phone Preset", "Tablet Preset", "Custom" };
+			const char* sizes[] = { "Phone Preset", "Tablet Preset", "Custom" };
+			int sizeIndex = fSizeIndex;
 			ImGui::SetCursorPosX(x);
-			if (ImGui::Combo("##UprightScreenSize", &fSizeIndex, templates, IM_ARRAYSIZE(templates)))
+			ImGui::SetNextItemWidth(200);
+			if (ImGui::Combo("##UprightScreenSize", &sizeIndex, sizes, IM_ARRAYSIZE(sizes)))
 			{
-				if (fSizeIndex == 0)
-				{
-					strcpy(fWidthInput, "320");
-					strcpy(fHeightInput, "480");
-				}
-				else if (fSizeIndex == 1)
-				{
-					strcpy(fWidthInput, "768");
-					strcpy(fHeightInput, "1024");
-				}
+				SelectScreenSize(sizeIndex);
 			}
 
 			ImGui::BeginDisabled(fSizeIndex < 2);		// disable if not custom
-			ImGui::PushItemWidth(50);		// input field width
+			ImGui::PushItemWidth(60);		// input field width
 
-			s = "Width:";
-			float label2 = x + ImGui::CalcTextSize(s.c_str()).x;
-			ImGui::SetCursorPosX(x);
-			ImGui::TextUnformatted(s.c_str());
-			ImGui::SameLine();
-			ImGui::SetCursorPosX(label2 + 20);
-			//			ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 2);	// hack
-			ImGui::InputText("##templateWidth", fWidthInput, sizeof(fWidthInput), ImGuiInputTextFlags_CharsDecimal);
+			const ImGuiInputTextFlags digitsOnly = ImGuiInputTextFlags_CallbackCharFilter;
+			const float xInput = x + ImGui::CalcTextSize("Height :").x + 10;
 
-			s = "Height:";
 			ImGui::SetCursorPosX(x);
-			ImGui::TextUnformatted(s.c_str());
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted("Width :");
 			ImGui::SameLine();
-			ImGui::SetCursorPosX(label2 + 20);
-			//			ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 2);	// hack
-			ImGui::InputText("##templateHeight", fHeightInput, sizeof(fHeightInput), ImGuiInputTextFlags_CharsDecimal);
+			ImGui::SetCursorPosX(xInput);
+			TakeFocus(fWidthInput);
+			ImGui::InputText("##templateWidth", fWidthInput, sizeof(fWidthInput), digitsOnly, FilterDigits);
+
+			ImGui::SetCursorPosX(x);
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted("Height :");
+			ImGui::SameLine();
+			ImGui::SetCursorPosX(xInput);
+			TakeFocus(fHeightInput);
+			ImGui::InputText("##templateHeight", fHeightInput, sizeof(fHeightInput), digitsOnly, FilterDigits);
 
 			ImGui::PopItemWidth();
 			ImGui::EndDisabled();
 
 			// default orientation
-			ImGui::Dummy(ImVec2(20, 20));
+			ImGui::Dummy(ImVec2(20, 10));
 			ImGui::SetCursorPosX(x);
-			ImGui::TextUnformatted("Default orientation");
+			ImGui::TextUnformatted("Default Orientation");
 			ImGui::SetCursorPosX(x);
 			ImGui::RadioButton("Upright", &fOrientationIndex, 0);	ImGui::SameLine();
 			ImGui::RadioButton("Sideways", &fOrientationIndex, 1);
 
 			// ok + cancel
 			s = "OK";
-			ImGui::Dummy(ImVec2(70, 40));
-			ImGui::SetCursorPosX((window_size.x - BUTTON_WIDTH) * 0.5f);
-			if (ImGui::Button(s.c_str(), ImVec2(BUTTON_WIDTH, 0)) || (ImGui::IsWindowFocused() && ImGui::IsKeyPressed(ImGuiKey_Enter)))
+			ImGui::SetCursorPosY(Max(templatesEnd, ImGui::GetCursorPosY()) + 20);
+			ImGui::SetCursorPosX((window_size.x - 2 * BUTTON_WIDTH) * 0.5f);
+			if (ImGui::Button(s.c_str(), ImVec2(BUTTON_WIDTH, 0)) || (ImGui::IsWindowFocused() && ImGui::IsKeyPressed(ImGuiKey_Enter, false)))
 			{
-				// sanity check
-				if (*fApplicationNameInput != 0)
-				{
-					if (CreateProject())
-					{
-						PushEvent(sdl::onCloseDialog);
-					}
-					else
-					{
-						Rtt_LogException("Failed to create Application %s\n", fApplicationNameInput);
-					}
-				}
-				else
-				{
-					Rtt_LogException("Empty Application name\n");
-				}
+				CreateProject();
 			}
-			ImGui::SetItemDefaultFocus();
 
 			s = "Cancel";
 			ImGui::SameLine();
-			if (ImGui::Button(s.c_str(), ImVec2(BUTTON_WIDTH, 0)) || (ImGui::IsWindowFocused() && ImGui::IsKeyPressed(ImGuiKey_Escape)))
+			if (ImGui::Button(s.c_str(), ImVec2(BUTTON_WIDTH, 0)) || (!isBrowsing && ImGui::IsWindowFocused() && ImGui::IsKeyPressed(ImGuiKey_Escape)))
 			{
 				PushEvent(sdl::onCloseDialog);
 			}
@@ -882,62 +623,175 @@ namespace Rtt
 		end();
 	}
 
-	bool DlgNewProject::CreateProject()
+	void DlgNewProject::CreateProject()
 	{
-		string fResourcePath = string(GetStartupPath(NULL));
-		fResourcePath.append("/Resources");
+		const string name = Trim(fApplicationNameInput);
+		const string projectPath = GetProjectPath();
+		const int width = atoi(fWidthInput);
+		const int height = atoi(fHeightInput);
+		string warning;
+		fFocusedInput = fApplicationNameInput;
 
-		string fNewProjectLuaScript(fResourcePath);
-		fNewProjectLuaScript.append("/homescreen/newproject.lua");
-
-		string fTemplatesDir(fResourcePath);
-		fTemplatesDir.append("/homescreen/templates");
-
-		string projectPath = fProjectDir;
-		projectPath.append(LUA_DIRSEP);
-		projectPath.append(fApplicationNameInput);
-
-		// check if project folder already exists and that the height and width are numbers
-		if (Rtt_IsDirectory(projectPath.c_str()))
+		if (name.empty())
 		{
-			Rtt_LogException("Project of that name already exists\n");
-			return false;
+			warning = "You must provide an application name.";
+		}
+		else if (name.find_first_of("<>:\"/\\|?*") != string::npos)
+		{
+			warning = "The application name is invalid. It cannot include the following characters:\n     < > : \" / \\ | ? *";
+		}
+		else if (name == "." || name == "..")
+		{
+			warning = "The application name is invalid. It cannot be \"" + name + "\".";
+		}
+		else if (width < 1)
+		{
+			warning = "You must provide a valid screen width value.";
+			fFocusedInput = fWidthInput;
+		}
+		else if (height < 1)
+		{
+			warning = "You must provide a valid screen height value.";
+			fFocusedInput = fHeightInput;
+		}
+		else if (Rtt_FileExists((projectPath + "/main.lua").c_str()))
+		{
+			warning = "The project path that you have selected already contains a Solar2D project. Please choose another location.";
 		}
 
-		if (!Rtt_MakeDirectory(projectPath.c_str()))
+		if (!warning.empty())
 		{
-			Rtt_LogException("Failed to create %s\n", projectPath.c_str());
-			return false;
+			app->ShowMessage(new DlgMessage("Warning", warning));
+			return;
 		}
+
+		const vector<string> files = FindFilesToReplace(projectPath);
+
+		if (files.empty())
+		{
+			CreateProjectFiles(projectPath);
+			return;
+		}
+
+		string question = "The project folder already contains files that the new project would replace:\n";
+
+		for (const string& file : files)
+		{
+			question += "\n" + file;
+		}
+
+		smart_ptr<DlgNewProject> dialog = this;
+
+		auto listener = [dialog, projectPath](int buttonIndex, bool)
+		{
+			if (buttonIndex == 0)
+			{
+				dialog->CreateProjectFiles(projectPath);
+			}
+		};
+
+		app->ShowMessage(new DlgMessage("Replace Files", question + "\n\nDo you want to replace them?", { "Yes", "No" }, listener));
+	}
+
+	void DlgNewProject::CreateProjectFiles(const string& projectPath)
+	{
+		error_code error;
+		string warning;
+		filesystem::create_directories(projectPath, error);
+
+		if (!filesystem::is_directory(projectPath, error))
+		{
+			warning = "The \"Project Folder\" directory could not be created. This can happen for the following reasons:\n1) The provided path contains invalid characters.\n2) You do not have permission to create a folder at that location.";
+		}
+		else if (!CopyTemplate(projectPath))
+		{
+			warning = "Failed to create project files.";
+		}
+
+		if (!warning.empty())
+		{
+			app->ShowMessage(new DlgMessage("Warning", warning));
+			return;
+		}
+
+		LinuxSimulatorServices().ShowProjectFiles(projectPath.c_str());
+		PushEvent(sdl::OnOpenInEditor);
+		PushEvent(sdl::onCloseDialog);
+	}
+
+	static const char* kTemplateNames[] = { "blank", "app", "game", "ebook" };
+
+	static string GetHomeScreenFolder()
+	{
+		return string(GetStartupPath(NULL)) + "/Resources/homescreen";
+	}
+
+	string DlgNewProject::GetTemplateFolder() const
+	{
+		return GetHomeScreenFolder() + "/templates/" + kTemplateNames[fTemplateIndex];
+	}
+
+	vector<string> DlgNewProject::FindFilesToReplace(const string& projectPath) const
+	{
+		// newproject.lua writes these for every template.
+		set<string> files = { "build.settings", "config.lua" };
+		const filesystem::path folder = GetTemplateFolder();
+		error_code error;
+
+		for (filesystem::recursive_directory_iterator item(folder, error), end; item != end && !error; item.increment(error))
+		{
+			error_code itemError;
+
+			if (!item->is_directory(itemError))
+			{
+				files.insert(item->path().lexically_relative(folder).string());
+			}
+		}
+
+		if (error)
+		{
+			Rtt_LogException("ERROR: Failed to list the files of %s: %s\n", folder.c_str(), error.message().c_str());
+		}
+
+		vector<string> existingFiles;
+
+		for (const string& file : files)
+		{
+			const filesystem::file_status status = filesystem::symlink_status(filesystem::path(projectPath) / file, error);
+
+			if (filesystem::exists(status) && !filesystem::is_directory(status))
+			{
+				existingFiles.push_back(file);
+			}
+		}
+
+		return existingFiles;
+	}
+
+	bool DlgNewProject::CopyTemplate(const string& projectPath) const
+	{
+		const string homeScreenFolder = GetHomeScreenFolder();
+		const string script = homeScreenFolder + "/newproject.lua";
 
 		lua_State* L = luaL_newstate();
 		luaL_openlibs(L);
 		Rtt::LuaContext::RegisterModuleLoader(L, "lfs", luaopen_lfs);
 
-		const char* script = fNewProjectLuaScript.c_str();
-		int status = luaL_loadfile(L, script);
-		if (0 != status)
-		{
-			Rtt_LogException("Failed to load %s\n", script);
-			return false;
-		}
+		int status = luaL_loadfile(L, script.c_str());
 
-		lua_createtable(L, 0, 6);
+		if (status == 0)
 		{
+			lua_createtable(L, 0, 7);
 			lua_pushboolean(L, true);
 			lua_setfield(L, -2, "isSimulator");
 
-			Rtt_ASSERT(fTemplateIndex >= 0 && fTemplateIndex < 4);
-			array<string, 4> templates = { "blank","app","game","ebook" };
-			lua_pushstring(L, templates[fTemplateIndex].c_str());
+			lua_pushstring(L, kTemplateNames[fTemplateIndex]);
 			lua_setfield(L, -2, "template");
 
-			int w = atoi(fWidthInput);
-			lua_pushinteger(L, w);
+			lua_pushinteger(L, atoi(fWidthInput));
 			lua_setfield(L, -2, "width");
 
-			int h = atoi(fHeightInput);
-			lua_pushinteger(L, h);
+			lua_pushinteger(L, atoi(fHeightInput));
 			lua_setfield(L, -2, "height");
 
 			lua_pushstring(L, fOrientationIndex == 0 ? "portrait" : "landscapeRight");
@@ -946,31 +800,16 @@ namespace Rtt
 			lua_pushstring(L, projectPath.c_str());
 			lua_setfield(L, -2, "savePath");
 
-			lua_pushstring(L, fTemplatesDir.c_str());
+			lua_pushstring(L, (homeScreenFolder + "/templates").c_str());
 			lua_setfield(L, -2, "templateBaseDir");
+
+			status = Rtt::LuaContext::DoCall(L, 1, 0);
 		}
 
-		status = Rtt::LuaContext::DoCall(L, 1, 0);
 		lua_close(L);
-		if (0 == status)
-		{
-			// show the project folder
-			OpenURL(projectPath);
 
-			// open project in the simulator
-			projectPath.append("/main.lua");
-
-			SDL_Event e = {};
-			e.type = sdl::OnOpenProject;
-			e.user.data1 = strdup(projectPath.c_str());
-			SDL_PushEvent(&e);
-		}
-		else
-		{
-			Rtt_LogException("Failed to create %s project\n", fApplicationNameInput);
-			return false;
-		}
-		return true;
+		// The script only prints the files that it cannot write.
+		return status == 0 && Rtt_FileExists((projectPath + "/main.lua").c_str());
 	}
 
 	//
@@ -980,7 +819,7 @@ namespace Rtt
 	DlgPreferences::DlgPreferences(const std::string& title, int w, int h)
 		: Window(title, w, h)
 		, fRelaunchIndex(1)
-		, fShowWelcome(false)
+		, fHidesWelcome(false)
 		, fShowErrors(true)
 		, fOpenlastProject(false)
 		, fStyleIndex(0)
@@ -988,7 +827,7 @@ namespace Rtt
 	{
 		Config& cfg = app->GetConfig();
 		fRelaunchIndex = cfg["relaunchOnFileChange"].to_string() == "Always" ? 0 : (cfg["relaunchOnFileChange"].to_string() == "Ask" ? 2 : 1);
-		fShowWelcome = cfg["ShowWelcome"].to_bool();
+		fHidesWelcome = !cfg["showWelcome"].to_bool();
 		fShowErrors = cfg["showRuntimeErrors"].to_bool();
 		fOpenlastProject = cfg["openLastProject"].to_bool();
 		fStyleIndex = cfg["ColorScheme"].to_string() == "Light" ? 0 : (cfg["ColorScheme"].to_string() == "Dark" ? 2 : 1);
@@ -1006,17 +845,17 @@ namespace Rtt
 		{
 			const ImVec2& window_size = ImGui::GetWindowSize();
 
-			ImGui::Checkbox("Don't show the Welcome window", &fShowWelcome);
-			ImGui::Checkbox("Show Runtime Errorrs", &fShowErrors);
+			ImGui::Checkbox("Don't show the Welcome screen", &fHidesWelcome);
+			ImGui::Checkbox("Show Runtime Errors", &fShowErrors);
 			ImGui::Checkbox("Automatically open last project", &fOpenlastProject);
 			ImGui::Checkbox("Debug Build Process", &fDebugBuildProcess);
 
-			string s = "Relaunch Simulator when project is modified";
+			string s = "Relaunch Simulator when project is modified?";
 			ImGui::Dummy(ImVec2(100, 10));
 			ImGui::TextUnformatted(s.c_str());
 			ImGui::RadioButton("Always", &fRelaunchIndex, 0);
 			ImGui::RadioButton("Never", &fRelaunchIndex, 1);
-			ImGui::RadioButton("Ask every time", &fRelaunchIndex, 2);
+			ImGui::RadioButton("Ask Every Time", &fRelaunchIndex, 2);
 
 			s = "GUI Color Scheme";
 			ImGui::Dummy(ImVec2(100, 10));
@@ -1034,15 +873,15 @@ namespace Rtt
 				PushEvent(sdl::OnStyleColorsDark);
 			}
 
-			// ok + cancel
+			// ok + cancel + help
 			ImGui::Dummy(ImVec2(100, 30));
-			ImGui::SetCursorPosX((window_size.x - BUTTON_WIDTH) * 0.5f);
+			ImGui::SetCursorPosX((window_size.x - BUTTON_WIDTH * 3 - ImGui::GetStyle().ItemSpacing.x * 2) * 0.5f);
 			bool IsOkPressed = ImGui::Button("OK", ImVec2(BUTTON_WIDTH, 0));
 			if (IsOkPressed || (ImGui::IsWindowFocused() && ImGui::IsKeyPressed(ImGuiKey_Enter)))
 			{
 				Config& cfg = app->GetConfig();
 				cfg["relaunchOnFileChange"] = fRelaunchIndex == 0 ? "Always" : (fRelaunchIndex == 2 ? "Ask" : "Never");
-				cfg["ShowWelcome"] = fShowWelcome;
+				cfg["showWelcome"] = !fHidesWelcome;
 				cfg["showRuntimeErrors"] = fShowErrors;
 				cfg["openLastProject"] = fOpenlastProject;
 				cfg["debugBuildProcess"] = fDebugBuildProcess ? 100 : 0;
@@ -1061,6 +900,16 @@ namespace Rtt
 				SetStyle();
 				PushEvent(sdl::onCloseDialog);
 			}
+
+			ImGui::SameLine();
+			bool isHelpPressed = ImGui::Button("Help", ImVec2(BUTTON_WIDTH, 0));
+			if (isHelpPressed || (ImGui::IsWindowFocused() && ImGui::IsKeyPressed(ImGuiKey_F1, false)))
+			{
+				SDL_Event event = {};
+				event.type = sdl::OnOpenDocumentation;
+				event.user.data1 = strdup("https://docs.coronalabs.com/daily/guide/start/installWin/index.html#corona-simulator-preferences");
+				SDL_PushEvent(&event);
+			}
 			FocusHere();
 
 			ImGui::End();
@@ -1068,194 +917,368 @@ namespace Rtt
 		end();
 	}
 
-	//
-	// DlgAskRelaunch
-	//
-
-	void DlgAskRelaunch::Draw()
-	{
-		begin();
-		if (ImGui::Begin("##DlgAskRelaunch", NULL, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize))
-		{
-			const ImVec2& window_size = ImGui::GetWindowSize();
-
-			ImGui::Dummy(ImVec2(100, 10));
-			ImGui::TextUnformatted("   Solar2D project has been modified");
-			ImGui::TextUnformatted("Whould you like to relaunch the project?");
-
-			ImGui::Dummy(ImVec2(150, 30));
-			ImGui::Checkbox("Remember my preference", &fSaveMyPreference);
-
-			// ok + cancel
-			string s = "Relaunch";
-			ImGui::Dummy(ImVec2(100, 30));
-			ImGui::SetCursorPosX((window_size.x - BUTTON_WIDTH) * 0.5f);
-			if (ImGui::Button(s.c_str(), ImVec2(BUTTON_WIDTH, 0)) || (ImGui::IsWindowFocused() && ImGui::IsKeyPressed(ImGuiKey_Enter)))
-			{
-				SaveMyPreference("Always");
-				PushEvent(sdl::onCloseDialog);
-				PushEvent(sdl::OnRelaunchLastProject);
-			}
-			ImGui::SetItemDefaultFocus();
-
-			s = "Ignore";
-			ImGui::SameLine();
-			if (ImGui::Button(s.c_str(), ImVec2(BUTTON_WIDTH, 0)) || (ImGui::IsWindowFocused() && ImGui::IsKeyPressed(ImGuiKey_Escape)))
-			{
-				SaveMyPreference("Never");
-				PushEvent(sdl::onCloseDialog);
-			}
-			ImGui::End();
-		}
-		end();
-	}
-
-	void DlgAskRelaunch::SaveMyPreference(const char* val)
-	{
-		if (fSaveMyPreference)
-		{
-			Config& cfg = app->GetConfig();
-			cfg["relaunchOnFileChange"] = val;
-		}
-	}
-
+#ifdef Rtt_AUTHORING_SIMULATOR
 	//
 	// DlgViewAs
 	//
 
-	DlgViewAs::DlgViewAs(const std::string& title, int w, int h, Skins* skins)
-		: Window(title, w, h)
-		, fViewIndex(0)
-		, fSkins(skins)
-		, fItems(NULL)
-		, fItemsLen(0)
-		, fItemCurrent(0)
+	static void PushViewEvent(TargetDevice::Skin skin)
 	{
+		SDL_Event event = {};
+		event.type = sdl::OnChangeView;
+		event.user.code = skin;
+		SDL_PushEvent(&event);
 	}
 
-	DlgViewAs::~DlgViewAs()
+	static bool IsBorderless(int skin)
 	{
-		Clear();
+		return strncmp(TargetDevice::DeviceTypeForSkin(skin), "borderless-", 11) == 0;
+	}
+
+	DlgViewAs::DlgViewAs(const std::string& title, int w, int h, TargetDevice::Skin currentSkin)
+		: Window(title, w, h)
+		, fCurrentSkin(currentSkin)
+	{
 	}
 
 	void DlgViewAs::Draw()
 	{
 		begin();
-		if (ImGui::Begin("##DlgViewAs", NULL, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar))
-		{
-			int w, h;
-			GetWindowSize(&w, &h);
-			ImGui::SetWindowSize(ImVec2(w, h));
-			const ImVec2& window_size = ImGui::GetWindowSize();
+		ImGui::SetNextWindowPos(ImVec2(0, 0));
+		ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
 
-			ImGui::SetCursorPosX(10);
-			ImGuiTabBarFlags tab_bar_flags = ImGuiTabBarFlags_None;
-			if (ImGui::BeginTabBar("##DlgViewAsTabBar", tab_bar_flags))
+		if (ImGui::Begin("##DlgViewAs", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove))
+		{
+			const float buttonHeight = ImGui::GetFrameHeight() + 2 * ImGui::GetStyle().ItemSpacing.y;
+
+			if (ImGui::BeginChild("##Devices", ImVec2(0, -buttonHeight), true))
 			{
-				if (ImGui::BeginTabItem("Generic Android"))
-				{
-					DrawView("genericAndroid");
-					ImGui::EndTabItem();
-				}
-				if (ImGui::BeginTabItem("Named Android"))
-				{
-					DrawView("namedAndroid");
-					ImGui::EndTabItem();
-				}
-				if (ImGui::BeginTabItem("Generic iOS"))
-				{
-					DrawView("genericIOS");
-					ImGui::EndTabItem();
-				}
-				if (ImGui::BeginTabItem("Named iOS"))
-				{
-					DrawView("namedIOS");
-					ImGui::EndTabItem();
-				}
-				if (ImGui::BeginTabItem("TV"))
-				{
-					DrawView("tv");
-					ImGui::EndTabItem();
-				}
-				if (ImGui::BeginTabItem("Desktop"))
-				{
-					DrawView("desktop");
-					ImGui::EndTabItem();
-				}
-				ImGui::EndTabBar();
+				DrawSkins();
 			}
 
-			ImGui::Dummy(ImVec2(10, 10));
-			ImGui::SetCursorPosX((window_size.x - BUTTON_WIDTH) * 0.5f);
-			if (ImGui::Button("Close", ImVec2(BUTTON_WIDTH, 0)) || (ImGui::IsWindowFocused() && ImGui::IsKeyPressed(ImGuiKey_Escape)))
+			ImGui::EndChild();
+
+			ImGui::SetCursorPosX((ImGui::GetWindowSize().x - BUTTON_WIDTH) * 0.5f);
+			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetStyle().ItemSpacing.y);
+
+			if (ImGui::Button("Close", ImVec2(BUTTON_WIDTH, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
 			{
 				PushEvent(sdl::onCloseDialog);
 			}
-
-			ImGui::End();
 		}
+
+		ImGui::End();
 		end();
 	}
 
-	void DlgViewAs::Clear()
+	void DlgViewAs::DrawSkins()
 	{
-		if (fItems)
+		const bool isCurrentBorderless = fCurrentSkin >= 0 && IsBorderless(fCurrentSkin);
+		bool isInBorderless = false;
+		bool isGroupOpen = true;
+
+		// The borderless devices are the last ones.
+		for (int skin = 0; skin < TargetDevice::fSkinCount; skin++)
 		{
-			for (int i = 0; i < fItemsLen; i++)
+			if (!isInBorderless && IsBorderless(skin))
 			{
-				free(fItems[i]);
+				isInBorderless = true;
+				ImGui::Separator();
+				isGroupOpen = ImGui::TreeNodeEx("Borderless", ImGuiTreeNodeFlags_SpanAvailWidth | (isCurrentBorderless ? ImGuiTreeNodeFlags_DefaultOpen : 0));
 			}
-			delete[] fItems;
+			else if (isGroupOpen && skin > 0 && strcmp(TargetDevice::DeviceTypeForSkin(skin), TargetDevice::DeviceTypeForSkin(skin - 1)) != 0)
+			{
+				ImGui::Separator();
+			}
+
+			if (isGroupOpen)
+			{
+				DrawSkin(skin);
+			}
+		}
+
+		if (isInBorderless && isGroupOpen)
+		{
+			ImGui::TreePop();
+		}
+
+		ImGui::Separator();
+		const bool isCurrent = fCurrentSkin == TargetDevice::kCustomSkin;
+
+		if (ImGui::Selectable("Custom Device...", isCurrent))
+		{
+			PushEvent(sdl::OnCustomDevice);
+		}
+
+		MarkCurrent(isCurrent);
+	}
+
+	void DlgViewAs::DrawSkin(int skin)
+	{
+		const bool isCurrent = skin == fCurrentSkin;
+		const string size = to_string(TargetDevice::WidthForSkin(skin)) + "x" + to_string(TargetDevice::HeightForSkin(skin));
+
+		ImGui::PushID(skin);
+
+		if (ImGui::Selectable("##Device", isCurrent))
+		{
+			PushViewEvent((TargetDevice::Skin)skin);
+		}
+
+		MarkCurrent(isCurrent);
+		ImGui::PopID();
+
+		// ImGui hides what follows "##" in the label of an item, but not in a text.
+		ImGui::SameLine(0, 0);
+		ImGui::TextUnformatted(TargetDevice::NameForSkin(skin));
+		ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - ImGui::CalcTextSize(size.c_str()).x);
+		ImGui::TextUnformatted(size.c_str());
+	}
+
+	void DlgViewAs::MarkCurrent(bool isCurrent)
+	{
+		if (isCurrent)
+		{
+			if (ImGui::IsWindowAppearing())
+			{
+				ImGui::SetScrollHereY();
+			}
+
+			ImGui::SetItemDefaultFocus();
 		}
 	}
 
-	void DlgViewAs::DrawView(const string& tabName)
+	//
+	// DlgCustomDevice
+	//
+
+	struct CustomDevicePlatform
 	{
-		const std::map<std::string, SkinProperties>* skins = fSkins->GetSkins(tabName);
-		if (skins)
+		const char* name;
+
+		/// The device type in the skin
+		const char* tag;
+	};
+
+	static const CustomDevicePlatform kCustomDevicePlatforms[] =
+	{
+		{ "Android", "android" },
+		{ "iOS", "ios" },
+		{ "macOS", "macos" },
+		{ "tvOS", "tvos" },
+		{ "Windows", "win32" },
+		{ "Windows Phone", "winphone" },
+	};
+
+	DlgCustomDevice::DlgCustomDevice(const std::string& title, int w, int h)
+		: Window(title, w, h)
+		, fPlatformIndex(-1)
+	{
+		const CustomDevice device(app->GetConfig());
+		snprintf(fNameInput, sizeof(fNameInput), "%s", device.name.c_str());
+		snprintf(fWidthInput, sizeof(fWidthInput), "%d", device.width);
+		snprintf(fHeightInput, sizeof(fHeightInput), "%d", device.height);
+
+		for (int i = 0; i < IM_ARRAYSIZE(kCustomDevicePlatforms); i++)
 		{
-			if (fTabCurrent != tabName)
+			if (device.platform == kCustomDevicePlatforms[i].tag)
 			{
-				Clear();
-				fItems = new char* [skins->size()];
-
-				int i = 0;
-				for (const auto& it : *skins)
-				{
-					fItems[i++] = strdup(it.first.c_str());
-				}
-				fTabCurrent = tabName;
-				fItemsLen = skins->size();
+				fPlatformIndex = i;
 			}
-
-			if (ImGui::ListBox("", &fItemCurrent, fItems, fItemsLen, 20))
-			{
-				const auto& it = skins->find(fItems[fItemCurrent]);
-				if (it != skins->end())
-				{
-					SDL_Event e = {};
-					e.type = sdl::OnChangeView;
-					e.user.data1 = (void*)&it->second;
-					SDL_PushEvent(&e);
-				}
-			}
-
 		}
 	}
+
+	void DlgCustomDevice::Draw()
+	{
+		begin();
+		ImGui::SetNextWindowPos(ImVec2(0, 0));
+		ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
+
+		if (ImGui::Begin("##DlgCustomDevice", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove))
+		{
+			const float kNumberWidth = 60;
+			const float inputX = ImGui::CalcTextSize("Screen Height:").x + 20;
+
+			auto drawLabel = [inputX](const char* label)
+			{
+				ImGui::SetCursorPosX(inputX - ImGui::GetStyle().ItemSpacing.x - ImGui::CalcTextSize(label).x);
+				ImGui::AlignTextToFramePadding();
+				ImGui::TextUnformatted(label);
+				ImGui::SameLine();
+			};
+
+			ImGui::Dummy(ImVec2(0, 4));
+
+			drawLabel("Device Name:");
+			ImGui::SetNextItemWidth(-1);
+
+			if (ImGui::IsWindowAppearing())
+			{
+				ImGui::SetKeyboardFocusHere();
+			}
+
+			ImGui::InputText("##Name", fNameInput, sizeof(fNameInput));
+
+			drawLabel("Screen Width:");
+			ImGui::SetNextItemWidth(kNumberWidth);
+			ImGui::InputText("##Width", fWidthInput, sizeof(fWidthInput), ImGuiInputTextFlags_CallbackCharFilter, FilterDigits);
+
+			drawLabel("Screen Height:");
+			ImGui::SetNextItemWidth(kNumberWidth);
+			ImGui::InputText("##Height", fHeightInput, sizeof(fHeightInput), ImGuiInputTextFlags_CallbackCharFilter, FilterDigits);
+
+			auto getName = [](void*, int index, const char** name)
+			{
+				*name = kCustomDevicePlatforms[index].name;
+				return true;
+			};
+
+			drawLabel("Platform:");
+			ImGui::SetNextItemWidth(140);
+			ImGui::Combo("##Platform", &fPlatformIndex, getName, NULL, IM_ARRAYSIZE(kCustomDevicePlatforms));
+			const bool isPlatformFocused = ImGui::IsItemFocused();
+
+			ImGui::Dummy(ImVec2(0, 8));
+			ImGui::SetCursorPosX(ImGui::GetWindowSize().x - 2 * BUTTON_WIDTH - ImGui::GetStyle().ItemSpacing.x - ImGui::GetStyle().WindowPadding.x);
+
+			const bool isOkPressed = ImGui::Button("OK", ImVec2(BUTTON_WIDTH, 0));
+			ImGui::SameLine();
+			const bool isCancelPressed = ImGui::Button("Cancel", ImVec2(BUTTON_WIDTH, 0));
+
+			// Enter opens the list and presses the button that has the focus.
+			const bool isEnterTaken = isPlatformFocused || ImGui::IsItemFocused();
+			const bool isWindowFocused = ImGui::IsWindowFocused();
+
+			if (isCancelPressed || (isWindowFocused && ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
+			{
+				PushEvent(sdl::onCloseDialog);
+			}
+			else if (isOkPressed || (isWindowFocused && !isEnterTaken && ImGui::IsKeyPressed(ImGuiKey_Enter, false)))
+			{
+				Save();
+				PushViewEvent(TargetDevice::kCustomSkin);
+			}
+		}
+
+		ImGui::End();
+		end();
+	}
+
+	void DlgCustomDevice::Save()
+	{
+		CustomDevice device(app->GetConfig());
+		device.name = fNameInput;
+		device.width = atoi(fWidthInput);
+		device.height = atoi(fHeightInput);
+
+		if (fPlatformIndex >= 0)
+		{
+			device.platform = kCustomDevicePlatforms[fPlatformIndex].tag;
+		}
+
+		device.Save(app->GetConfig());
+	}
+
+#endif
 
 	//
 	// DlgAlert
 	//
 
-	DlgAlert::DlgAlert(const char* title, const char* msg, const char** buttonLabels, int numButtons, LuaResource* resource)
-		: Window(title, 400, 150)
+	static const int kAlertMargin = 20;
+	static const int kAlertMinWidth = 400;
+	static const int kAlertMinHeight = 150;
+
+	// A wider text is hard to read, so only a button label can make the window wider.
+	static const int kAlertPreferredMaxWidth = 800;
+
+	DlgAlert::DlgAlert(SDL_Window* parent, const char* title, const char* msg, const char** buttonLabels, int numButtons, bool isButtonOrderRightToLeft, bool isCancellable, LuaResource* resource)
+		: Window(title, kAlertMinWidth, kAlertMinHeight, SDL_WINDOW_HIDDEN)
 		, fMsg(msg)
+		, fTextHeight(0)
+		, fIsEnterPressed(false)
 		, fCallback(resource)
+		, fIsButtonOrderRightToLeft(isButtonOrderRightToLeft)
+		, fIsCancellable(isCancellable || numButtons <= 0)
+		, fIsClosed(false)
+		, fPressedButton(-1)
 	{
+		string text = fMsg;
+
 		for (int i = 0; i < numButtons; i++)
 		{
 			fButtons.push_back(buttonLabels[i]);
+			text += fButtons.back();
 		}
+
+		fFont.AddText(text);
+		SetSizeToFit(parent);
+
+		if (!fIsCancellable)
+		{
+			RemoveTitleBarButtons(GetWindow());
+		}
+
+		SDL_SetWindowModalFor(GetWindow(), parent);
+		SDL_ShowWindow(GetWindow());
+	}
+
+	void DlgAlert::SetSizeToFit(SDL_Window* parent)
+	{
+		int display = Max(SDL_GetWindowDisplayIndex(parent), 0);
+		SDL_Rect screen = { 0, 0, kAlertMinWidth, kAlertMinHeight };
+		SDL_GetDisplayUsableBounds(display, &screen);
+
+		// The title bar and the borders are not known before the window is shown.
+		const int maxWidth = screen.w - 2 * kAlertMargin;
+		const int maxHeight = screen.h - 4 * kAlertMargin;
+		const int preferredMaxWidth = Min(maxWidth, kAlertPreferredMaxWidth);
+		const ImGuiStyle style;
+		int width = Min(kAlertMinWidth, maxWidth);
+
+		for (const string& label : fButtons)
+		{
+			float buttonWidth = fFont.GetTextSize(label, 0).x + 4 * style.FramePadding.x;
+			buttonWidth = Min(Max(buttonWidth, (float)BUTTON_WIDTH), (float)(maxWidth - 2 * kAlertMargin));
+			fButtonWidths.push_back(buttonWidth);
+			width = Max(width, (int)buttonWidth + 2 * kAlertMargin);
+		}
+
+		float rowWidth = 0;
+
+		for (int i = 0; i < fButtons.size(); i++)
+		{
+			int index = fIsButtonOrderRightToLeft ? fButtons.size() - 1 - i : i;
+			float newRowWidth = rowWidth + style.ItemSpacing.x + fButtonWidths[index];
+
+			if (fButtonRows.empty() || newRowWidth + 2 * kAlertMargin > Max(width, preferredMaxWidth))
+			{
+				fButtonRows.push_back(vector<int>());
+				newRowWidth = fButtonWidths[index];
+			}
+
+			fButtonRows.back().push_back(index);
+			rowWidth = newRowWidth;
+			width = Max(width, (int)rowWidth + 2 * kAlertMargin);
+		}
+
+		fTextHeight = fFont.GetTextSize(fMsg, width - 2 * kAlertMargin).y;
+
+		while (fTextHeight > width / 2 && width < preferredMaxWidth)
+		{
+			width = Min(width + BUTTON_WIDTH, preferredMaxWidth);
+			fTextHeight = fFont.GetTextSize(fMsg, width - 2 * kAlertMargin).y;
+		}
+
+		const float buttonHeight = fFont.GetTextSize("OK", 0).y + 2 * style.FramePadding.y + style.ItemSpacing.y;
+		const int heightWithoutText = 3 * kAlertMargin + (int)(buttonHeight * Max((int)fButtonRows.size(), 1));
+
+		// A longer text scrolls.
+		fTextHeight = Max(Min(fTextHeight, (float)(maxHeight - heightWithoutText)), buttonHeight);
+		int height = Max(heightWithoutText + (int)fTextHeight, kAlertMinHeight);
+
+		SDL_SetWindowSize(GetWindow(), width, height);
+		SDL_SetWindowPosition(GetWindow(), SDL_WINDOWPOS_CENTERED_DISPLAY(display), SDL_WINDOWPOS_CENTERED_DISPLAY(display));
 	}
 
 	DlgAlert::~DlgAlert()
@@ -1267,108 +1290,399 @@ namespace Rtt
 	void DlgAlert::Draw()
 	{
 		begin();
-		if (ImGui::Begin("##DlgAlert", NULL, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize))
+
+		int w, h;
+		GetWindowSize(&w, &h);
+		ImGui::SetNextWindowSize(ImVec2(w, h));
+
+		if (ImGui::Begin("##DlgAlert", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove))
 		{
-			int w, h;
-			GetWindowSize(&w, &h);
-			const ImVec2& window_size = ImGui::GetWindowSize();
+			const ImGuiStyle& style = ImGui::GetStyle();
+			const bool isAppearing = ImGui::IsWindowAppearing();
 
-			ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + w - 40);
-			ImGui::SetCursorPosX(20);
-			ImGui::SetCursorPosY(20);
-			ImGui::TextWrapped("%s", fMsg.c_str());
+			ImGui::SetCursorPos(ImVec2(kAlertMargin, kAlertMargin));
+
+			// The scroll bar takes the place of the right margin.
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+			ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 0);
+			ImGui::BeginChild("##Message", ImVec2(w - kAlertMargin, fTextHeight), false, ImGuiWindowFlags_NoNavFocus);
+			ImGui::PushTextWrapPos(w - 2 * kAlertMargin);
+			ImGui::TextUnformatted(fMsg.c_str(), fMsg.c_str() + fMsg.size());
 			ImGui::PopTextWrapPos();
+			ImGui::EndChild();
+			ImGui::PopStyleVar(2);
 
-			ImGui::Dummy(ImVec2(20, 20));
-			ImGui::SetCursorPosX((window_size.x - (BUTTON_WIDTH + 10) * fButtons.size()) * 0.5f);
-			for (int i = fButtons.size() - 1; i >= 0; i--)
+			ImGui::SetCursorPosY(2 * kAlertMargin + fTextHeight);
+			int focusedButton = 0;
+
+			for (const vector<int>& row : fButtonRows)
 			{
-				if (ImGui::Button(fButtons[i].c_str(), ImVec2(BUTTON_WIDTH, 0)))
+				float rowWidth = -style.ItemSpacing.x;
+
+				for (int index : row)
 				{
-					onClick(i);
+					rowWidth += fButtonWidths[index] + style.ItemSpacing.x;
 				}
-				ImGui::SameLine();
+
+				ImGui::SetCursorPosX((w - rowWidth) * 0.5f);
+
+				for (int index : row)
+				{
+					ImGui::PushID(index);
+
+					if (ImGui::Button(fButtons[index].c_str(), ImVec2(fButtonWidths[index], 0)))
+					{
+						Close(index);
+					}
+
+					if (index == 0)
+					{
+						ImGui::SetItemDefaultFocus();
+					}
+
+					if (ImGui::IsItemFocused())
+					{
+						focusedButton = index;
+					}
+
+					ImGui::PopID();
+					ImGui::SameLine();
+				}
+
+				ImGui::NewLine();
 			}
 
-			if (ImGui::IsKeyPressed(ImGuiKey_Escape))
+			// An alert without labels still needs a way to close it.
+			if (fButtons.empty())
 			{
-				onClick(-1);
+				ImGui::SetCursorPosX((w - BUTTON_WIDTH) * 0.5f);
+
+				if (ImGui::Button("OK", ImVec2(BUTTON_WIDTH, 0)))
+				{
+					Close(-1);
+				}
 			}
-			ImGui::End();
+
+			if (isAppearing)
+			{
+				// Shows from the start which button the Enter key presses.
+				ImGui::GetCurrentContext()->NavDisableHighlight = false;
+			}
+
+			if (fIsEnterPressed)
+			{
+				Close(focusedButton);
+			}
+
+			if (fIsCancellable && ImGui::IsKeyPressed(ImGuiKey_Escape))
+			{
+				Close(-1);
+			}
 		}
+
+		ImGui::End();
 		end();
 	}
 
-	void DlgAlert::onClick(int nButton)
+	void DlgAlert::ProcessEvent(const SDL_Event& evt)
+	{
+		if (evt.type == SDL_WINDOWEVENT && evt.window.event == SDL_WINDOWEVENT_CLOSE)
+		{
+			if (fIsCancellable && evt.window.windowID == SDL_GetWindowID(GetWindow()))
+			{
+				Close(-1);
+			}
+
+			return;
+		}
+
+		if (evt.type == SDL_KEYDOWN && evt.key.windowID == SDL_GetWindowID(GetWindow()) && evt.key.repeat == 0)
+		{
+			fIsEnterPressed |= evt.key.keysym.sym == SDLK_RETURN || evt.key.keysym.sym == SDLK_KP_ENTER;
+		}
+
+		Window::ProcessEvent(evt);
+	}
+
+	void DlgAlert::Close(int buttonIndex)
+	{
+		if (!fIsClosed)
+		{
+			fIsClosed = true;
+			fPressedButton = buttonIndex >= 0 && buttonIndex < fButtons.size() ? buttonIndex : -1;
+			SDL_HideWindow(GetWindow());
+		}
+	}
+
+	void DlgAlert::DispatchResult()
 	{
 		if (fCallback)
 		{
-			// Invoke the Lua listener.
-			LuaLibNative::AlertComplete(*fCallback, nButton, nButton < 0);
+			LuaResource* callback = fCallback;
+			fCallback = NULL;
 
-			// Delete the Lua resource.
-			delete fCallback;
-			fCallback = NULL;		// lock re-entry
-			PushEvent(sdl::onCloseDialog);
+			LuaLibNative::AlertComplete(*callback, fPressedButton, fPressedButton < 0);
+			delete callback;
 		}
 	}
 
 	//
-	// DlgRuntimeError
+	// DlgMessage
 	//
 
-	DlgRuntimeError::DlgRuntimeError(const char* title, int w, int h, const char* errorType, const char* message, const char* stacktrace)
-		: Window(title, w, h)
-		, fErrorType(errorType)
+	static const int kMessageWidth = 480;
+	static const int kMaxInputLength = 2048;
+
+	DlgMessage::DlgMessage(const string& title, const string& message, const vector<string>& buttons, Listener listener, const string& checkboxLabel)
+		: Window(title, kMessageWidth, 160, SDL_WINDOW_HIDDEN)
 		, fMessage(message)
-		, fStackTrace(stacktrace)
+		, fButtons(buttons)
+		, fListener(listener)
+		, fCheckboxLabel(checkboxLabel)
+		, fIsChecked(false)
+		, fIsClosed(false)
+		, fPressedButton(-1)
+		, fFrameCount(0)
 	{
 	}
 
-	DlgRuntimeError::~DlgRuntimeError()
+	void DlgMessage::Draw()
 	{
+		const float kMargin = 20;
+		const float kTextWidth = kMessageWidth - 2 * kMargin;
+		const float kMaxTextHeight = 400;
+
+		int height = 0;
+		begin();
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(kMargin, kMargin));
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
+		ImGui::SetNextWindowPos(ImVec2(0, 0));
+		ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
+
+		if (ImGui::Begin("##DlgMessage", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove))
+		{
+			const float textHeight = ImGui::CalcTextSize(fMessage.c_str(), NULL, false, kTextWidth).y;
+
+			// A long stack trace scrolls.
+			ImGui::BeginChild("##Message", ImVec2(kTextWidth + ImGui::GetStyle().ScrollbarSize, Min(textHeight, kMaxTextHeight)));
+			ImGui::PushTextWrapPos(kTextWidth);
+			ImGui::TextUnformatted(fMessage.c_str());
+			ImGui::PopTextWrapPos();
+			ImGui::EndChild();
+
+			ImGui::Dummy(ImVec2(0, kMargin / 2));
+
+			if (!fInput.empty())
+			{
+				ImGui::SetNextItemWidth(kTextWidth);
+
+				if (ImGui::IsWindowAppearing())
+				{
+					ImGui::SetKeyboardFocusHere();
+				}
+
+				ImGui::InputText("##Input", fInput.data(), fInput.size());
+				ImGui::Dummy(ImVec2(0, kMargin / 2));
+			}
+
+			if (!fCheckboxLabel.empty())
+			{
+				ImGui::Checkbox(fCheckboxLabel.c_str(), &fIsChecked);
+				ImGui::Dummy(ImVec2(0, kMargin / 2));
+			}
+
+			int focusedButton = -1;
+			float buttonsWidth = ImGui::GetStyle().ItemSpacing.x * (fButtons.size() - 1);
+
+			for (const string& label : fButtons)
+			{
+				buttonsWidth += Max(ImGui::CalcTextSize(label.c_str()).x + kMargin, (float)BUTTON_WIDTH);
+			}
+
+			ImGui::SetCursorPosX((ImGui::GetWindowSize().x - buttonsWidth) * 0.5f);
+
+			for (int i = 0; i < fButtons.size(); i++)
+			{
+				if (i > 0)
+				{
+					ImGui::SameLine();
+				}
+
+				if (ImGui::Button(fButtons[i].c_str(), ImVec2(Max(ImGui::CalcTextSize(fButtons[i].c_str()).x + kMargin, (float)BUTTON_WIDTH), 0)))
+				{
+					Close(i);
+				}
+
+				if (i == 0 && fInput.empty())
+				{
+					FocusHere();
+				}
+
+				if (ImGui::IsItemFocused())
+				{
+					focusedButton = i;
+				}
+			}
+
+			if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+			{
+				Close(-1);
+			}
+			else if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))
+			{
+				Close(Max(focusedButton, 0));
+			}
+
+			height = ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y + kMargin;
+
+			// The focus on the button scrolls the window while it is still too small.
+			ImGui::SetScrollY(0);
+		}
+
+		ImGui::End();
+		ImGui::PopStyleVar(2);
+		end();
+
+		// The size of the text is known after the first frame.
+		if (++fFrameCount == 2)
+		{
+			SDL_SetWindowSize(GetWindow(), kMessageWidth, height);
+			SDL_SetWindowPosition(GetWindow(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+			SDL_ShowWindow(GetWindow());
+			SDL_RaiseWindow(GetWindow());
+		}
 	}
 
-	void DlgRuntimeError::Draw()
+	void DlgMessage::ProcessEvent(const SDL_Event& evt)
+	{
+		if (evt.type == SDL_WINDOWEVENT && evt.window.event == SDL_WINDOWEVENT_CLOSE)
+		{
+			if (evt.window.windowID == SDL_GetWindowID(GetWindow()))
+			{
+				Close(-1);
+			}
+
+			return;
+		}
+
+		Window::ProcessEvent(evt);
+	}
+
+	void DlgMessage::Close(int buttonIndex)
+	{
+		if (!fIsClosed)
+		{
+			fIsClosed = true;
+			fPressedButton = buttonIndex;
+			SDL_HideWindow(GetWindow());
+		}
+	}
+
+	void DlgMessage::Cancel()
+	{
+		fListener = Listener();
+		Close(-1);
+	}
+
+	void DlgMessage::AddInput(const string& text)
+	{
+		fInput.assign(text.begin(), text.end());
+		fInput.resize(text.size() + kMaxInputLength + 1);
+	}
+
+	void DlgMessage::NotifyListener()
+	{
+		if (fListener)
+		{
+			fListener(fPressedButton, fIsChecked);
+		}
+	}
+
+	void DlgMessage::ShowAndWait(const string& title, const string& message, const function<bool()>& isCanceled)
+	{
+		smart_ptr<DlgMessage> dialog = new DlgMessage(title, message);
+
+		while (!dialog->IsClosed() && !isCanceled())
+		{
+			SDL_Event event;
+
+			while (SDL_PollEvent(&event))
+			{
+				if (event.type == SDL_QUIT)
+				{
+					return;
+				}
+
+				dialog->ProcessEvent(event);
+			}
+
+			dialog->Draw();
+			SDL_Delay(15);
+		}
+	}
+
+	//
+	// DlgChooseFiles
+	//
+
+	static const int kFileBrowserWidth = 640;
+	static const int kFileBrowserHeight = 480;
+
+	static ImGuiFileBrowserFlags GetFileBrowserFlags(bool isMultiple, bool isFolder)
+	{
+		const ImGuiFileBrowserFlags flags = ImGuiFileBrowserFlags_CloseOnEsc | ImGuiFileBrowserFlags_NoTitleBar;
+		return flags | (isMultiple ? ImGuiFileBrowserFlags_MultipleSelection : 0) | (isFolder ? ImGuiFileBrowserFlags_SelectDirectory : 0);
+	}
+
+	DlgChooseFiles::DlgChooseFiles(const string& title, bool isMultiple, bool isFolder, const vector<string>& extensions)
+		: DlgMessage(title, "")
+		, fFileBrowser(GetFileBrowserFlags(isMultiple, isFolder))
+		, fIsShown(false)
+	{
+		SDL_SetWindowSize(GetWindow(), kFileBrowserWidth, kFileBrowserHeight);
+		SDL_SetWindowPosition(GetWindow(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+
+		if (!extensions.empty())
+		{
+			// The page may be wrong about the names of the files it accepts.
+			vector<string> filters = extensions;
+			filters.push_back(".*");
+			fFileBrowser.SetTypeFilters(filters);
+		}
+
+		fFileBrowser.SetWindowSize(kFileBrowserWidth, kFileBrowserHeight);
+		fFileBrowser.SetTitle("##DlgChooseFiles");
+		fFileBrowser.SetPwd(GetHomePath());
+		fFileBrowser.Open();
+	}
+
+	void DlgChooseFiles::Draw()
 	{
 		begin();
-		if (ImGui::Begin("##DlgRuntimeError", NULL, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize))
+		fFileBrowser.Display();
+
+		if (fFileBrowser.HasSelected())
 		{
-			int w, h;
-			GetWindowSize(&w, &h);
-			const ImVec2& window_size = ImGui::GetWindowSize();
-
-			ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + w - 40);
-			ImGui::SetCursorPosX(20);
-			ImGui::SetCursorPosY(20);
-			ImGui::TextWrapped("%s", fMessage.c_str());
-			ImGui::PopTextWrapPos();
-
-			ImGui::Dummy(ImVec2(70, 30));
-			ImGui::TextUnformatted("Do you want to relaunch the project?");
-
-			// ok + cancel
-			string s = "Yes";
-			ImGui::Dummy(ImVec2(70, 30));
-			int ok_width = 100;
-			ImGui::SetCursorPosX((window_size.x - ok_width) * 0.5f);
-			if (ImGui::Button(s.c_str(), ImVec2(ok_width, 0)) || ImGui::IsKeyPressed(ImGuiKey_Enter))
+			for (const filesystem::path& path : fFileBrowser.GetMultiSelected())
 			{
-				PushEvent(sdl::onCloseDialog);
-				PushEvent(sdl::OnRelaunch);
+				fPaths.push_back(path.string());
 			}
-			FocusHere();
-
-			s = "No";
-			ImGui::SameLine();
-			if (ImGui::Button(s.c_str(), ImVec2(ok_width, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
-			{
-				PushEvent(sdl::onCloseDialog);
-			}
-
-			ImGui::End();
 		}
+
+		const bool isDone = !fPaths.empty() || !fFileBrowser.IsOpened();
 		end();
+
+		if (!fIsShown)
+		{
+			fIsShown = true;
+			SDL_ShowWindow(GetWindow());
+			SDL_RaiseWindow(GetWindow());
+		}
+
+		if (isDone)
+		{
+			Close(fPaths.empty() ? -1 : 0);
+		}
 	}
 
 }	// Rtt

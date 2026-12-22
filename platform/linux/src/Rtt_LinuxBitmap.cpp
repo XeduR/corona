@@ -15,8 +15,11 @@
 #include "Rtt_LinuxContainer.h"
 #include "Rtt_Freetype.h"
 #include "Display/Rtt_Display.h"
+#include "Core/Rtt_FileSystem.h"
+#include "Core/Rtt_String.h"
 #include "Core/Rtt_Types.h"
 #include "Rtt_BitmapUtils.h"
+#include <SDL.h>
 
 namespace Rtt
 {
@@ -106,19 +109,50 @@ namespace Rtt
 		}
 	}
 
+	enum ImageFileType
+	{
+		kUnknownFile,
+		kBMPFile,
+		kJPGFile,
+		kPNGFile
+	};
+
+	// GDI+ on Windows goes by the content of a file and ignores its name.
+	static ImageFileType GetImageFileType(const char *path)
+	{
+		unsigned char start[4] = { 0 };
+		FILE* f = fopen(path, "rb");
+		if (f)
+		{
+			size_t length = fread(start, 1, sizeof(start), f);
+			fclose(f);
+
+			if (length == sizeof(start))
+			{
+				if (memcmp(start, "BM", 2) == 0)
+				{
+					return kBMPFile;
+				}
+				if (memcmp(start, "\xFF\xD8\xFF", 3) == 0)
+				{
+					return kJPGFile;
+				}
+				if (memcmp(start, "\x89PNG", 4) == 0)
+				{
+					return kPNGFile;
+				}
+			}
+		}
+
+		return kUnknownFile;
+	}
+
 	bool LinuxBaseBitmap::LoadFileBitmap(Rtt_Allocator &context, const char *path)
 	{
 		Rtt_ASSERT(fData == NULL);
 
-		// get file ext
-		int n = strlen(path);
-		if (n < 5)
-		{
-			return false;
-		}
-
-		std::string ext = path + n - 4;
-		if (ext == ".bmp")
+		const ImageFileType type = GetImageFileType(path);
+		if (type == kBMPFile)
 		{
 			fData = bitmapUtil::loadBMP(path, fWidth, fHeight, fFormat);
 			if (fData)
@@ -126,7 +160,7 @@ namespace Rtt
 				fFormat = kRGBA;
 			}
 		}
-		else if (ext == ".png")
+		else if (type == kPNGFile)
 		{
 			FILE* f = fopen(path, "rb");
 			if (f)
@@ -139,7 +173,7 @@ namespace Rtt
 				fclose(f);
 			}
 		}
-		else if (ext == ".jpg")
+		else if (type == kJPGFile)
 		{
 			FILE* f = fopen(path, "rb");
 			if (f)
@@ -155,6 +189,10 @@ namespace Rtt
 				}
 				fclose(f);
 			}
+		}
+		else if (Rtt_FileExists(path))
+		{
+			Rtt_LogException("WARNING: %s is not a PNG, JPEG or BMP image\n", path);
 		}
 
 		if (fData && fFormat == kRGBA)
@@ -179,6 +217,30 @@ namespace Rtt
 		return fData != NULL;
 	}
 
+	static bool SaveBMP(const char *path, U8 *bits, S32 width, S32 height, PlatformBitmap::Format format)
+	{
+		const int bytesPerPixel = (int)PlatformBitmap::BytesPerPixel(format);
+
+		if (bytesPerPixel != 3 && bytesPerPixel != 4)
+		{
+			return false;
+		}
+
+		int alphaIndex = -1;
+		int redIndex = 0;
+		int greenIndex = 0;
+		int blueIndex = 0;
+		PlatformBitmap::GetColorByteIndexesFor(format, &alphaIndex, &redIndex, &greenIndex, &blueIndex);
+
+		// The pixels are already blended onto the background, so the file gets no alpha channel.
+		SDL_Surface *surface = SDL_CreateRGBSurfaceFrom(bits, width, height, 8 * bytesPerPixel, width * bytesPerPixel,
+			0xFFu << (8 * redIndex), 0xFFu << (8 * greenIndex), 0xFFu << (8 * blueIndex), 0);
+
+		const bool isSaved = surface && SDL_SaveBMP(surface, path) == 0;
+		SDL_FreeSurface(surface);
+		return isSaved;
+	}
+
 	bool LinuxBaseBitmap::SaveBitmap(Rtt_Allocator *context, PlatformBitmap *bitmap, const char *filePath)
 	{
 		// Validate.
@@ -198,15 +260,30 @@ namespace Rtt
 		Format fmt = bitmap->GetFormat();
 		bool rc = false;
 
-		std::string path = filePath;
-		if (path.rfind(".png") != std::string::npos)
+		// GDI+ on Windows chooses the format by these endings and uses JPEG for all others.
+		if (Rtt_StringEndsWithNoCase(filePath, ".png"))
 		{
 			rc = bitmapUtil::savePNG(filePath, bits, w, h, fmt);
 		}
-		else if (path.rfind(".jpg") != std::string::npos)
+		else if (Rtt_StringEndsWithNoCase(filePath, ".bmp"))
 		{
+			rc = SaveBMP(filePath, bits, w, h, fmt);
+		}
+		else
+		{
+			if (Rtt_StringEndsWithNoCase(filePath, ".gif") || Rtt_StringEndsWithNoCase(filePath, ".tif") || Rtt_StringEndsWithNoCase(filePath, ".tiff"))
+			{
+				Rtt_LogException("WARNING: %s is saved as a JPEG image, because GIF and TIFF images cannot be written on Linux\n", filePath);
+			}
+
 			rc = bitmapUtil::saveJPG(filePath, bits, w, h, fmt, 75); // jpegQuality);
 		}
+
+		if (!rc)
+		{
+			Rtt_LogException("ERROR: Failed to save an image to %s\n", filePath);
+		}
+
 		return rc;
 	}
 
@@ -265,14 +342,7 @@ namespace Rtt
 			return;
 		}
 
-		int align = 0;
-		bool is_bold = false;
-		bool is_italic = false;
-		std::vector<int> xleading;
-		std::vector<int> yleading;
-		bool multiline = false;
-		float xscale = 1;
-		float yscale = 1;
+		bool is_bold = ((const LinuxFont&)inFont).IsBold();
 		const char *fontFile = inFont.Name();
 		int fontSize = inFont.Size();
 		
@@ -281,7 +351,7 @@ namespace Rtt
 			width = 4;
 		}
 		
-		smart_ptr<alpha> im = gp->render_string(str, alignment, fontFile, is_bold, is_italic, fontSize, xleading, yleading, width, height, multiline, xscale, yscale, &baselineOffset);
+		smart_ptr<alpha> im = gp->render_string(str, alignment, fontFile, is_bold, fontSize, width, height, &baselineOffset);
 
 		if (im == NULL)
 		{

@@ -1,5 +1,7 @@
 #!/bin/bash
 
+set -e
+
 # See https://sites.google.com/a/anscamobile.com/dev/home/corona-specs/init-lua
 
 path=$(dirname "$0")
@@ -13,9 +15,18 @@ else
 	MODULE_NAME=""
 fi
 
+# A plugin file gets a CoronaPluginLuaLoad_*() function in place of a luaload_*() function
+if [ "$1" == "-p" ]
+then
+	IS_PLUGIN=1
+	shift
+else
+	IS_PLUGIN=
+fi
+
 if [ -z "$1" -o -z "$2" ]
 then
-        echo "USAGE: $0 [-m modulename] file.lua dstDir"
+        echo "USAGE: $0 [-m modulename] [-p] file.lua dstDir"
         exit 0
 fi
 
@@ -35,6 +46,9 @@ case "$BUILD_CONFIG" in
 		LUA_BUILD_TYPE=DEBUG
 		;;
 esac
+
+# The build runs a copy of this script outside the source tree and names the root itself
+path=${CORONA_ROOT:-"$path/../.."}
 
 # Canonicalize paths
 pushd "$path" > /dev/null
@@ -61,21 +75,33 @@ SRC_PATH="$SRC_DIR/$SRCFILE"
 #fi
 BIN_DIR="$3"
 
-# If the Lua is newer than the CPP, compile it
-if [ "$SRC_PATH" -nt "$DST_DIR/$SRCNAME.cpp" ]
+# On the file system of the output, so that the finished file moves into place in one step
+TEMP_DIR=$(mktemp -d -p "$DST_DIR")
+trap 'rm -r "$TEMP_DIR"' EXIT
+
+echo "Compiling $SRC_PATH to $DST_DIR/$SRCNAME.cpp"
+pushd "$path/bin" > /dev/null
+
+LU_PATH=$TEMP_DIR/$SRCNAME.lu
+
+"$BIN_DIR/lua" rcc.lua -c "$BIN_DIR" -O$LUA_BUILD_TYPE -o "$LU_PATH" "$SRC_PATH"
+
+if [ -n "$IS_PLUGIN" ]
 then
-	TEMP_DIR=/tmp/$$
-	mkdir $TEMP_DIR
-
-	echo "Compiling $SRC_PATH to $DST_DIR/$SRCNAME.cpp"
-	pushd "$path/../../bin" > /dev/null
-
-	LU_PATH=$TEMP_DIR/$SRCNAME.lu
-
-	${BIN_DIR}/lua rcc.lua -c ${BIN_DIR} -O$LUA_BUILD_TYPE -o "$LU_PATH" "$SRC_PATH"
-	${BIN_DIR}/lua -epackage.path="[[../external/loop-2.3-beta/lua/?.lua]]" ../external/loop-2.3-beta/lua/precompiler.constant.lua -d "$DST_DIR" -o "$SRCNAME" -l "$LU_PATH" -n -m "$MODULE_NAME" "$SRCNAME"
-
-	popd > /dev/null
-
-	rm -r "$TEMP_DIR"
+	LAST_CODE_LINE="^}$"
+	"$BIN_DIR/lua" lua2c.lua "$LU_PATH" "$SRCNAME" "$TEMP_DIR/$SRCNAME.cpp"
+else
+	LAST_CODE_LINE="^} // namespace Rtt$"
+	"$BIN_DIR/lua" -epackage.path="[[../external/loop-2.3-beta/lua/?.lua]]" ../external/loop-2.3-beta/lua/precompiler.constant.lua -d "$TEMP_DIR" -o "$SRCNAME" -l "$LU_PATH" -n -m "$MODULE_NAME" "$SRCNAME"
 fi
+
+popd > /dev/null
+
+# The converters do not notice a failed write, such as on a full disk
+if ! tail -n 5 "$TEMP_DIR/$SRCNAME.cpp" | grep -q "$LAST_CODE_LINE"
+then
+	echo "ERROR: $DST_DIR/$SRCNAME.cpp could not be written completely" >&2
+	exit 1
+fi
+
+mv "$TEMP_DIR/$SRCNAME.cpp" "$DST_DIR/$SRCNAME.cpp"

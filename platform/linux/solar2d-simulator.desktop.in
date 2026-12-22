@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Solar2D Simulator
+Comment=Run and build Solar2D projects
+Exec="@SIMULATOR@" %f
+Icon=solar2d-simulator
+Categories=Development;
+StartupWMClass=Solar2DSimulator

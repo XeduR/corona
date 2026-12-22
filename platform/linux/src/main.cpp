@@ -8,54 +8,65 @@
 //////////////////////////////////////////////////////////////////////////////
 
 #include "Rtt_FileSystem.h"
+#include "Rtt_LinuxApp.h"
 #include "Rtt_LinuxSimulator.h"
+#include "Rtt_LinuxSimulatorOptions.h"
 #include "Rtt_LinuxUtils.h"
-#include "Rtt_LinuxCEF.h"
+#include "Rtt_LinuxConsole.h"
 
 using namespace std;
 
 smart_ptr<Rtt::SolarApp> app;
 
+// The bundled libdecor, which draws window frames on Wayland, only knows Debian's folder.
+static void SetWindowFramePluginFolder()
+{
+	for (const char* folder : { "/usr/lib/x86_64-linux-gnu/libdecor/plugins-1", "/usr/lib64/libdecor/plugins-1", "/usr/lib/libdecor/plugins-1" })
+	{
+		if (Rtt_IsDirectory(folder))
+		{
+			setenv("LIBDECOR_PLUGIN_DIR", folder, false);
+			return;
+		}
+	}
+}
+
 int main(int argc, char* argv[])
 {
-	Rtt::InitCEF(argc, argv);
+	SetWindowFramePluginFolder();
+
+#ifdef Rtt_SIMULATOR
+	// A crash loses nothing that was printed, also when stdout is a pipe or a file.
+	setvbuf(stdout, NULL, _IONBF, 0);
+
+	const Rtt::LinuxSimulatorOptions options(argc, argv);
+
+	if (options.isHelpRequested)
+	{
+		Rtt::LinuxSimulatorOptions::PrintHelp();
+		return 0;
+	}
+
+	if (options.isConsoleEnabled)
+	{
+		Rtt::LinuxConsole::Start();
+	}
+#else
+	// The console that the Simulator opens for a built app shows each line at once.
+	setvbuf(stdout, NULL, _IOLBF, 0);
+#endif
 
 	string resourcesDir = GetStartupPath(NULL);
 	resourcesDir.append("/Resources");
 
-	string arg;
-	bool isNotCommandOption = false;
-	for (int i = 1; i < argc; ++i)
+#ifdef Rtt_SIMULATOR
+	if (Rtt_FileExists((resourcesDir + "/homescreen/main.lua").c_str()))
 	{
-		arg = argv[i];
-		if (arg.compare(0, 1, "-") != 0)
-		{
-			arg = argv[i];
-			isNotCommandOption = true;
-			break;
-		}
+		app = new Rtt::SolarSimulator(resourcesDir, options);
 	}
-
-	if (argc > 1 && isNotCommandOption && Rtt_FileExists(arg.c_str()))
-	{
-		if (std::filesystem::is_regular_file(arg))
-		{
-			string fileParent = std::filesystem::path(arg).parent_path().string();
-			app = new Rtt::SolarSimulator(std::filesystem::absolute(fileParent));
-		}
-		else
-		{
-			app = new Rtt::SolarSimulator(std::filesystem::absolute(arg));
-		}
-	}
-
-	// look for welcomescereen
-	else if (Rtt_FileExists((resourcesDir + "/homescreen/main.lua").c_str()))
-	{
-		resourcesDir.append("/homescreen");
-		app = new Rtt::SolarSimulator(resourcesDir);
-	}
-	else if (Rtt_IsDirectory(resourcesDir.c_str()))
+	else
+#endif
+	if (Rtt_IsDirectory(resourcesDir.c_str()))
 	{
 		app = new Rtt::SolarApp(resourcesDir);
 	}
@@ -64,14 +75,21 @@ int main(int argc, char* argv[])
 		return -1;
 	}
 
+	app->SetLaunchArguments(vector<string>(argv + 1, argv + argc));
+
+	int exitCode = 0;
+
 	if (app->Init())
 	{
 		app->Run();
 	}
+	else if (app->IsRunningOnSimulator())
+	{
+		exitCode = 1;
+	}
 
-	Rtt::FinalizeCEF();
 	app = NULL;
 
-	return 0;
+	return exitCode;
 }
 

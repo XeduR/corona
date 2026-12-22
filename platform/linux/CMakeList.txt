@@ -1,12 +1,3 @@
-cmake_minimum_required(VERSION 3.4.1)
-
-set(USE_LIBCEF 0)
-if (NOT DEFINED USE_LIBCEF)
-	set(USE_LIBCEF 1)
-  set(LIBCEF "cef")
-endif()
-message(STATUS "USE_LIBCEF=" "${USE_LIBCEF}")
-
 # check dependencies
 
 find_package(ZLIB REQUIRED)
@@ -16,12 +7,13 @@ else()
 	message(FATAL_ERROR "*** no zlib, use 'sudo apt install zlib1g-dev' to install it")
 endif()
 
+# SDL loads libGL.so.1 for its GLX contexts, so the engine links the same library
 set(OpenGL_GL_PREFERENCE "LEGACY")
 find_package(OpenGL REQUIRED)
-if (OpenGL_OpenGL_FOUND)
+if (OPENGL_FOUND)
 	message(STATUS "OpenGL; ${OPENGL_INCLUDE_DIR}; ${OPENGL_LIBRARIES}")
 else()
-	message(FATAL_ERROR "*** no OpenGL, use 'sudo apt install libglu1-mesa-dev' to install it")
+	message(FATAL_ERROR "*** no OpenGL, use 'sudo apt install libgl-dev' to install it")
 endif()
 
 find_package(OpenAL REQUIRED)
@@ -35,7 +27,7 @@ find_package(Freetype REQUIRED)
 if (FREETYPE_FOUND)
 	message(STATUS "Freetype-${FREETYPE_VERSION_STRING}; ${FREETYPE_INCLUDE_DIRS}; ${FREETYPE_LIBRARIES}")
 else()
-	message(FATAL_ERROR "*** no Freetype, use 'sudo apt install libfreetype6-dev' to install it")
+	message(FATAL_ERROR "*** no Freetype, use 'sudo apt install libfreetype-dev' to install it")
 endif()
 
 find_package(PNG REQUIRED)
@@ -49,22 +41,80 @@ find_package(CURL REQUIRED)
 if (CURL_FOUND)
 	message(STATUS "curl-${CURL_VERSION_STRING}; ${CURL_INCLUDE_DIRS}; ${CURL_LIBRARIES}")
 else()
-	message(FATAL_ERROR "*** no libcurl, use 'sudo apt install libcurl-dev' to install it")
+	message(FATAL_ERROR "*** no libcurl, use 'sudo apt install libcurl4-openssl-dev' to install it")
 endif()
+
+find_package(JPEG REQUIRED)
+if (JPEG_FOUND)
+	message(STATUS "jpeg; ${JPEG_INCLUDE_DIRS}; ${JPEG_LIBRARIES}")
+else()
+	message(FATAL_ERROR "*** no libjpeg, use 'sudo apt install libjpeg-dev' to install it")
+endif()
+
+find_package(OpenSSL REQUIRED)
+if (OPENSSL_FOUND)
+	message(STATUS "openssl-${OPENSSL_VERSION}; ${OPENSSL_INCLUDE_DIR}; ${OPENSSL_CRYPTO_LIBRARY}")
+else()
+	message(FATAL_ERROR "*** no OpenSSL, use 'sudo apt install libssl-dev' to install it")
+endif()
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
+
+# SDL has no function for the window buttons
+pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11)
+
+option(LIVE_SERVER "Build Solar2DLiveServer, which needs libevent" ON)
+
+if (LIVE_SERVER)
+	pkg_check_modules(LIBEVENT IMPORTED_TARGET libevent_core>=2.1 libevent_extra libevent_openssl libevent_pthreads)
+	if (NOT LIBEVENT_FOUND)
+		message(FATAL_ERROR "*** no libevent, use 'sudo apt install libevent-dev' to install it, or -DLIVE_SERVER=OFF to build without Solar2DLiveServer")
+	endif()
+else()
+	message(STATUS "Live builds: off, use -DLIVE_SERVER=ON to build Solar2DLiveServer")
+endif()
+
+# finds the fonts installed in the system
+pkg_check_modules(FONTCONFIG REQUIRED IMPORTED_TARGET fontconfig)
+
+# lay out the text of every script
+pkg_check_modules(HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz)
+pkg_check_modules(FRIBIDI REQUIRED IMPORTED_TARGET fribidi)
+
+set(SOLAR2D_LIBRARIES
+	dl
+	OpenGL::GL
+	ZLIB::ZLIB
+	pthread
+	${OPENAL_LIBRARY}
+	Freetype::Freetype
+	PNG::PNG
+	JPEG::JPEG
+	OpenSSL::Crypto
+	CURL::libcurl
+	PkgConfig::SDL2
+	PkgConfig::FONTCONFIG
+	PkgConfig::HARFBUZZ
+	PkgConfig::FRIBIDI
+)
 
 #set(COMMON_COMPILER_FLAGS "-Wno-deprecated -O3 -fstrict-aliasing -fvisibility=hidden -ffunction-sections -fdata-sections")
 
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${COMMON_COMPILER_FLAGS} -no-pie -std=c++17")
-set(CMAKE_C_FLAGS   "${CMAKE_C_FLAGS}   ${COMMON_COMPILER_FLAGS} -no-pie")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${COMMON_COMPILER_FLAGS} -std=c++17")
+# the vendored C sources predate C23, the default of newer compilers
+set(CMAKE_C_FLAGS   "${CMAKE_C_FLAGS}   ${COMMON_COMPILER_FLAGS} -std=gnu11")
+
+# a C++ library that is linked in must not replace the one that graphics drivers load
+add_link_options(LINKER:--exclude-libs,libstdc++.a)
 
 include_directories (
-	/usr/include/AL
-	/usr/include/freetype2
-	/usr/include/SDL2
+	${OPENAL_INCLUDE_DIR}
 	${CORONA_ROOT}
 	${CORONA_ROOT}/external/sqlite3
 	${CORONA_ROOT}/external/lua-5.1.3/src
 	${CORONA_ROOT}/external/rsa
+	${CORONA_ROOT}/external/CryptoPP
 	${CORONA_ROOT}/external/LuaHashMap
 	${CORONA_ROOT}/external/openal-soft/include/AL
 	${CORONA_ROOT}/external/ALmixer
@@ -80,6 +130,10 @@ include_directories (
 	${CORONA_ROOT}/librtt/Display
 	${CORONA_ROOT}/librtt/input
 	${CORONA_ROOT}/librtt/Renderer
+	${CORONA_ROOT}/plugins/ads/shared
+	${CORONA_ROOT}/plugins/analytics/shared
+	${CORONA_ROOT}/plugins/gameNetwork/shared
+	${CORONA_ROOT}/plugins/licensing/shared
 	${CORONA_ROOT}/plugins/shared
 	${CORONA_ROOT}/platform/shared
 	${CORONA_ROOT}/external/Box2D
@@ -101,6 +155,9 @@ SET( LUA_SOURCES
 	"${CORONA_ROOT}/platform/resources/loader_ccdata.lua"
 	"${CORONA_ROOT}/platform/resources/loader_callback.lua"
 	"${CORONA_ROOT}/platform/resources/launchpad.lua"
+	"${CORONA_ROOT}/platform/resources/ValidateSettings.lua"
+	"${CORONA_ROOT}/platform/resources/valid_build_settings.lua"
+	"${CORONA_ROOT}/platform/resources/valid_config_lua.lua"
 	"${CORONA_ROOT}/subrepos/easing/easing.lua"
 	"${CORONA_ROOT}/subrepos/composer/composer.lua" 
 	"${CORONA_ROOT}/subrepos/composer/composer_scene.lua"
@@ -254,10 +311,15 @@ SET( LUA_REMDEBUG_SOURCES
 	"${CORONA_ROOT}/external/remdebug-1.0/src/remdebug/engine.lua"
 )
 
-SET( LUA_FILES
-	${LUA_SOURCES}
-	${LUA_SOCKET_SOURCES}
-	${LUA_REMDEBUG_SOURCES}
+SET( LUA_PLUGIN_SOURCES
+	"${CORONA_ROOT}/plugins/ads/shared/ads.lua"
+	"${CORONA_ROOT}/plugins/ads/shared/CoronaProvider.ads.lua"
+	"${CORONA_ROOT}/plugins/analytics/shared/analytics.lua"
+	"${CORONA_ROOT}/plugins/analytics/shared/CoronaProvider.analytics.lua"
+	"${CORONA_ROOT}/plugins/gameNetwork/shared/gameNetwork.lua"
+	"${CORONA_ROOT}/plugins/gameNetwork/shared/CoronaProvider.gameNetwork.lua"
+	"${CORONA_ROOT}/plugins/licensing/shared/licensing.lua"
+	"${CORONA_ROOT}/plugins/licensing/shared/CoronaProvider.licensing.lua"
 )
 
 SET( LUA51_SOURCES
@@ -296,12 +358,9 @@ SET( LUA51_SOURCES
 set(Lua2CppOutputDir "${CMAKE_CURRENT_BINARY_DIR}/generated_src")
 file(MAKE_DIRECTORY "${Lua2CppOutputDir}")
 
-# mark cpp files generated from lua files as GENERATED
-FOREACH(LUA_FILE ${LUA_FILES})
-	get_filename_component(finame ${LUA_FILE} NAME_WE)
-	string(CONCAT cppfile "${Lua2CppOutputDir}/" ${finame} ".cpp")
-	set_source_files_properties("${cppfile}" PROPERTIES  GENERATED TRUE)
-ENDFOREACH()
+# the Simulator runs the shell.lua of the Simulators, which has the same file name as the one of the apps
+set(SimulatorLua2CppOutputDir "${Lua2CppOutputDir}/simulator")
+file(MAKE_DIRECTORY "${SimulatorLua2CppOutputDir}")
 
 # build lua + luac
 
@@ -368,7 +427,6 @@ SET( SOLAR2D_SOURCES
 		${Lua2CppOutputDir}/widget_theme_ios.cpp
 		${Lua2CppOutputDir}/widget_theme_ios7_sheet.cpp
 		${Lua2CppOutputDir}/widget_theme_ios7.cpp
-		${Lua2CppOutputDir}/shell.cpp
 		${Lua2CppOutputDir}/BuilderPluginDownloader.cpp
 		${Lua2CppOutputDir}/CoronaBuilderPluginCollector.cpp
 
@@ -851,15 +909,23 @@ SET( SOLAR2D_SOURCES
 		${CORONA_ROOT}/external/mpg123-1.13.1/src/libmpg123/synth_s32.c
 		${CORONA_ROOT}/external/mpg123-1.13.1/src/libmpg123/tabinit.c
 
+		# OpenSSL can lack MD4
+		${CORONA_ROOT}/external/CryptoPP/CryptoPP/md4.cpp
+
 		# Common Linux specific files
 		${CORONA_ROOT}/platform/linux/src/Rtt_Assert.cpp
 		${CORONA_ROOT}/platform/linux/src/Rtt_Freetype.cpp
+		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxTextLayout.cpp
 		${CORONA_ROOT}/platform/linux/src/Rtt_HTTPClientLinux.cpp
+		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxBuildThread.cpp
 		${CORONA_ROOT}/librtt/Rtt_HTTPClientCommon.cpp
 		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxInputDevice.cpp
 		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxInputDeviceManager.cpp
+		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxCertificates.cpp
+		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxCharsetTranscoder.cpp
 		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxCrypto.cpp
 		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxDevice.cpp
+		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxJavaHost.cpp
 		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxConsolePlatform.cpp
 		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxSimulatorView.cpp
 		${CORONA_ROOT}/platform/shared/Rtt_BitmapUtils.cpp
@@ -868,6 +934,7 @@ SET( SOLAR2D_SOURCES
 		${CORONA_ROOT}/platform/shared/Rtt_WebAppPackager.cpp
 		${CORONA_ROOT}/platform/shared/Rtt_PlatformAppPackager.cpp
 		${CORONA_ROOT}/platform/linux/src/NetworkLibrary.cpp
+		${CORONA_ROOT}/platform/linux/src/NetworkRequestOperation.cpp
 		${CORONA_ROOT}/platform/linux/src/NetworkSupport.cpp
 		${CORONA_ROOT}/platform/shared/Rtt_TargetAndroidAppStore.cpp
 		${CORONA_ROOT}/platform/shared/Rtt_DeviceBuildData.cpp
@@ -877,34 +944,66 @@ SET( SOLAR2D_SOURCES
 		${CORONA_ROOT}/modules/simulator/Rtt_LuaLibSimulator.cpp
 		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxContainer.cpp
 		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxUtils.cpp
+		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxWindowsPaths.cpp
+)
+
+# the plugins that are built into the Simulator and the apps
+SET( PLUGIN_SOURCES
+	${Lua2CppOutputDir}/ads.cpp
+	${Lua2CppOutputDir}/CoronaProvider.ads.cpp
+	${Lua2CppOutputDir}/analytics.cpp
+	${Lua2CppOutputDir}/CoronaProvider.analytics.cpp
+	${Lua2CppOutputDir}/gameNetwork.cpp
+	${Lua2CppOutputDir}/CoronaProvider.gameNetwork.cpp
+	${Lua2CppOutputDir}/licensing.cpp
+	${Lua2CppOutputDir}/CoronaProvider.licensing.cpp
+
+	${CORONA_ROOT}/plugins/ads/shared/CoronaAdsLibrary.cpp
+	${CORONA_ROOT}/plugins/analytics/shared/CoronaAnalyticsLibrary.cpp
+	${CORONA_ROOT}/plugins/gameNetwork/shared/CoronaGameNetworkLibrary.cpp
+	${CORONA_ROOT}/plugins/licensing/shared/CoronaLicensingLibrary.cpp
 )
 
 add_executable( Solar2D
 	${SOLAR2D_SOURCES}
+	${PLUGIN_SOURCES}
+	${Lua2CppOutputDir}/shell.cpp
 	${IMGUI_SOURCES}
 	${CORONA_ROOT}/platform/linux/src/main.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxApp.cpp
-	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxSimulator.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxDialog.cpp
-	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxDialogBuild.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxDialogFont.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxOpenGL.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxAppWindow.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxContext.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxProjectSettings.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxSingleInstance.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxAudioPlayer.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxAudioRecorder.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxBitmap.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxData.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxDisplayObject.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxEventSound.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxFont.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxImageProvider.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxPlatform.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxRuntimeDelegate.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxScreenSurface.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxSoundMixer.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxTextBoxObject.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxTextEditor.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxTextFont.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxVideoObject.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxVideoPlayer.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxVideoProvider.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxWebPopup.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxWebView.cpp
-	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxCEF.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxWebBrowser.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxWebProcess.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxWebChannel.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxKeyCodes.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxKeyListener.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxLetterCase.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxMouseListener.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxRuntime.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxSimulatorServices.cpp
@@ -912,49 +1011,122 @@ add_executable( Solar2D
 	${CORONA_ROOT}/platform/shared/Rtt_ProjectSettings.cpp
 	${CORONA_ROOT}/platform/shared/Rtt_ReadOnlyProjectSettings.cpp
 	${CORONA_ROOT}/platform/shared/Rtt_NativeWindowMode.cpp
-	${CORONA_ROOT}/platform/shared/ListKeyStore.cpp
-	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxConsoleApp.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxConsole.cpp
 )
 
 add_executable( Solar2DSimulator
 	${SOLAR2D_SOURCES}
+	${PLUGIN_SOURCES}
+	${SimulatorLua2CppOutputDir}/shell.cpp
+	${Lua2CppOutputDir}/ValidateSettings.cpp
+	${Lua2CppOutputDir}/valid_build_settings.cpp
+	${Lua2CppOutputDir}/valid_config_lua.cpp
 	${IMGUI_SOURCES}
 	${CORONA_ROOT}/platform/linux/src/main.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxApp.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxSimulator.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxSimulatorMenu.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxSimulatorOptions.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxSimulatedDevice.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxDeviceFrame.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxSampleProjects.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxCrashDetector.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxProjectWatcher.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxDialog.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxDialogBuild.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxDialogText.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxAndroidDevice.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxDialogFont.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxOpenGL.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxAppWindow.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxContext.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxProjectSettings.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxSingleInstance.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxAudioPlayer.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxAudioRecorder.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxBitmap.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxData.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxDisplayObject.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxEventSound.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxFont.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxImageProvider.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxPlatform.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxRuntimeDelegate.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxScreenSurface.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxSoundMixer.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxTextBoxObject.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxTextEditor.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxTextFont.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxVideoObject.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxVideoPlayer.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxVideoProvider.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxWebPopup.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxWebView.cpp
-	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxCEF.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxWebBrowser.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxWebProcess.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxWebChannel.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxKeyCodes.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxKeyListener.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxLetterCase.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxMouseListener.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxRuntime.cpp
 	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxSimulatorServices.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxExeResources.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_Win32AppPackager.cpp
 
+	${CORONA_ROOT}/platform/shared/Rtt_PlatformPlayer.cpp
+	${CORONA_ROOT}/platform/shared/Rtt_PlatformSimulator.cpp
 	${CORONA_ROOT}/platform/shared/Rtt_ProjectSettings.cpp
 	${CORONA_ROOT}/platform/shared/Rtt_ReadOnlyProjectSettings.cpp
 	${CORONA_ROOT}/platform/shared/Rtt_NativeWindowMode.cpp
 	${CORONA_ROOT}/platform/shared/ListKeyStore.cpp
-	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxConsoleApp.cpp
+	${CORONA_ROOT}/platform/shared/Rtt_AndroidSupportTools.c
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxConsole.cpp
 )
+
+add_executable( Solar2DConsole
+	${IMGUI_SOURCES}
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxConsoleMain.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxConsoleApp.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxConsoleLog.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxConsoleLayout.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxConsoleWindow.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxToolWindow.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxOpenGL.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxUtils.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxContainer.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxCrypto.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_Assert.cpp
+	${CORONA_ROOT}/external/CryptoPP/CryptoPP/md4.cpp
+)
+
+if(LIVE_SERVER)
+	add_executable( Solar2DLiveServer
+		${IMGUI_SOURCES}
+		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxLiveServerMain.cpp
+		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxLiveServer.cpp
+		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxLiveServerWindow.cpp
+		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxServiceAnnouncer.cpp
+		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxToolWindow.cpp
+		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxOpenGL.cpp
+		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxProjectWatcher.cpp
+		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxSingleInstance.cpp
+		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxUtils.cpp
+		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxContainer.cpp
+		${CORONA_ROOT}/platform/linux/src/Rtt_LinuxCrypto.cpp
+		${CORONA_ROOT}/platform/linux/src/Rtt_Assert.cpp
+		${CORONA_ROOT}/external/CryptoPP/CryptoPP/md4.cpp
+		${CORONA_ROOT}/platform/shared/CoronaLiveServer/CoronaHTTPServer.cpp
+		${CORONA_ROOT}/platform/shared/CoronaLiveServer/CoronaLiveServerCore.cpp
+	)
+endif()
 
 add_executable( Solar2DBuilder
 	${SOLAR2D_SOURCES}
+	${Lua2CppOutputDir}/shell.cpp
+
+	${CORONA_ROOT}/platform/linux/src/Rtt_LinuxExeResources.cpp
+	${CORONA_ROOT}/platform/linux/src/Rtt_Win32AppPackager.cpp
 
 	${CORONA_ROOT}/tools/CoronaBuilder/main.cpp
 	${CORONA_ROOT}/tools/CoronaBuilder/Rtt_CoronaBuilder.cpp
@@ -962,98 +1134,133 @@ add_executable( Solar2DBuilder
 	${CORONA_ROOT}/tools/CoronaBuilder/Rtt_AppPackagerAndroidFactory.cpp
 	${CORONA_ROOT}/tools/CoronaBuilder/Rtt_AppPackagerHTML5Factory.cpp
 	${CORONA_ROOT}/tools/CoronaBuilder/Rtt_AppPackagerLinuxFactory.cpp
+	${CORONA_ROOT}/tools/CoronaBuilder/Rtt_AppPackagerWin32Factory.cpp
 	${CORONA_ROOT}/tools/CoronaBuilder/Rtt_BuildParams.cpp
 	${CORONA_ROOT}/tools/CoronaBuilder/Rtt_DownloadPluginsMain.cpp
 	${CORONA_ROOT}/tools/CoronaBuilder/Rtt_LuaLibBuilder.cpp
 	${CORONA_ROOT}/tools/car/Rtt_Car.cpp
+	${CORONA_ROOT}/platform/shared/Rtt_AndroidSupportTools.c
 )
 
 # adjust EOL in lua_to_native.sh
-configure_file("${CORONA_ROOT}/platform/linux/lua_to_native.sh" "${CORONA_ROOT}/platform/linux/lua_to_native_unixeol.sh" @ONLY NEWLINE_STYLE UNIX)
+set(LUA_TO_NATIVE "${CMAKE_CURRENT_BINARY_DIR}/lua_to_native.sh")
+configure_file("${CORONA_ROOT}/platform/linux/lua_to_native.sh" "${LUA_TO_NATIVE}" @ONLY NEWLINE_STYLE UNIX)
 
-add_custom_target(lua_binaries
-	# copy lua binaries to Native
-	COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/Resources/Native/Corona/linux/bin
-	COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_BINARY_DIR}/lua" "${CMAKE_CURRENT_BINARY_DIR}/Resources/Native/Corona/linux/bin/"
-	COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_BINARY_DIR}/luac" "${CMAKE_CURRENT_BINARY_DIR}/Resources/Native/Corona/linux/bin/"
-DEPENDS luac)
+# copy lua binaries to Native
+set(NATIVE_BIN_DIR "${CMAKE_CURRENT_BINARY_DIR}/Resources/Native/Corona/linux/bin")
 
-FOREACH(LUA_FILE ${LUA_SOURCES})
-	get_filename_component(finame ${LUA_FILE} NAME_WE)
-	add_custom_target(${finame}
-		COMMAND ${CMAKE_COMMAND} -E env BUILD_CONFIG="${BUILD_CONFIG}" "${CORONA_ROOT}/platform/linux/lua_to_native_unixeol.sh" "${LUA_FILE}" "${Lua2CppOutputDir}/" "${CMAKE_CURRENT_BINARY_DIR}"
-		DEPENDS lua_binaries)
-	add_dependencies(Solar2D ${finame})
-	add_dependencies(Solar2DSimulator ${finame}) 
-	add_dependencies(Solar2DBuilder ${finame})
-ENDFOREACH()
+add_custom_command(OUTPUT "${NATIVE_BIN_DIR}/lua" "${NATIVE_BIN_DIR}/luac"
+	COMMAND ${CMAKE_COMMAND} -E make_directory "${NATIVE_BIN_DIR}"
+	COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:lua>" "$<TARGET_FILE:luac>" "${NATIVE_BIN_DIR}/"
+	DEPENDS lua luac
+	VERBATIM)
+add_custom_target(lua_binaries ALL DEPENDS "${NATIVE_BIN_DIR}/lua" "${NATIVE_BIN_DIR}/luac")
 
-FOREACH(LUA_FILE ${LUA_SOCKET_SOURCES})
-	SET(MODULE_COMMAND1 "-m")
-	SET(MODULE_COMMAND2 "luasocket")
-	get_filename_component(finame ${LUA_FILE} NAME_WE)
-	add_custom_target(${finame}
-		COMMAND ${CMAKE_COMMAND} -E env BUILD_CONFIG="${BUILD_CONFIG}" "${CORONA_ROOT}/platform/linux/lua_to_native_unixeol.sh" ${MODULE_COMMAND1} ${MODULE_COMMAND2} "${LUA_FILE}" "${Lua2CppOutputDir}/" "${CMAKE_CURRENT_BINARY_DIR}"
-		DEPENDS lua_binaries)
-	add_dependencies(Solar2D ${finame})
-	add_dependencies(Solar2DSimulator ${finame})
-	add_dependencies(Solar2DBuilder ${finame})
-ENDFOREACH()
+# compile lua files to cpp files
+file(GLOB_RECURSE LUA_TO_NATIVE_TOOLS "${CORONA_ROOT}/external/loop-2.3-beta/lua/*.lua")
+list(APPEND LUA_TO_NATIVE_TOOLS "${LUA_TO_NATIVE}" "${CORONA_ROOT}/bin/rcc.lua" lua luac)
 
-FOREACH(LUA_FILE ${LUA_REMDEBUG_SOURCES})
-	SET(MODULE_COMMAND1 "-m")
-	SET(MODULE_COMMAND2 "remdebug")
-	get_filename_component(finame ${LUA_FILE} NAME_WE)
-	add_custom_target(${finame}
-		COMMAND ${CMAKE_COMMAND} -E env BUILD_CONFIG="${BUILD_CONFIG}" "${CORONA_ROOT}/platform/linux/lua_to_native_unixeol.sh" ${MODULE_COMMAND1} ${MODULE_COMMAND2} "${LUA_FILE}" "${Lua2CppOutputDir}/" "${CMAKE_CURRENT_BINARY_DIR}"
-		DEPENDS lua_binaries)
-	add_dependencies(Solar2D ${finame})
-	add_dependencies(Solar2DSimulator ${finame})
-	add_dependencies(Solar2DBuilder ${finame})
-ENDFOREACH()
+set(LUA_CPP_FILES)
+
+function(compile_lua_files OUTPUT_DIR SCRIPT_OPTIONS)
+	foreach(LUA_FILE IN LISTS ARGN)
+		get_filename_component(finame "${LUA_FILE}" NAME_WLE)
+		set(cppfile "${OUTPUT_DIR}/${finame}.cpp")
+
+		add_custom_command(OUTPUT "${cppfile}"
+			COMMAND ${CMAKE_COMMAND} -E env "BUILD_CONFIG=${BUILD_CONFIG}" "CORONA_ROOT=${CORONA_ROOT}" bash "${LUA_TO_NATIVE}" ${SCRIPT_OPTIONS} "${LUA_FILE}" "${OUTPUT_DIR}/" "${CMAKE_CURRENT_BINARY_DIR}"
+			DEPENDS "${LUA_FILE}" ${LUA_TO_NATIVE_TOOLS}
+			COMMENT "Compiling ${finame}.lua"
+			VERBATIM)
+		list(APPEND LUA_CPP_FILES "${cppfile}")
+	endforeach()
+
+	set(LUA_CPP_FILES "${LUA_CPP_FILES}" PARENT_SCOPE)
+endfunction()
+
+compile_lua_files("${Lua2CppOutputDir}" "" ${LUA_SOURCES})
+compile_lua_files("${Lua2CppOutputDir}" "-m;luasocket" ${LUA_SOCKET_SOURCES})
+compile_lua_files("${Lua2CppOutputDir}" "-m;remdebug" ${LUA_REMDEBUG_SOURCES})
+compile_lua_files("${Lua2CppOutputDir}" "-p" ${LUA_PLUGIN_SOURCES})
+compile_lua_files("${SimulatorLua2CppOutputDir}" "" "${CORONA_ROOT}/platform/resources/shell.lua")
+
+# one target makes the files, or parallel makes of the three programs would write the same file at once
+add_custom_target(lua_cpp_files DEPENDS ${LUA_CPP_FILES})
+add_dependencies(Solar2D lua_cpp_files lua_binaries)
+add_dependencies(Solar2DSimulator lua_cpp_files lua_binaries Solar2DConsole)
+add_dependencies(Solar2DBuilder lua_cpp_files lua_binaries)
 
 target_compile_definitions( Solar2D PUBLIC
 	Rtt_BUILD_REVISION=${BUILD_NUMBER} Rtt_BUILD_YEAR=${YEAR}
-	USE_LIBCEF=${USE_LIBCEF}
 	LUA_USE_POPEN Rtt_LUA_COMPILER LUA_DL_DLOPEN 
 	Rtt_LINUX_ENV ALMIXER_COMPILE_WITHOUT_SDL SOUND_SUPPORTS_WAV SOUND_SUPPORTS_MPG123 SOUND_SUPPORTS_OGG
 	OPT_GENERIC HAVE_STRERROR NO_REAL ENABLE_ALMIXER_THREADS LINUX_LIB) 
 
 target_compile_definitions( Solar2DSimulator PUBLIC
 	Rtt_BUILD_REVISION=${BUILD_NUMBER} Rtt_BUILD_YEAR=${YEAR}
-	USE_LIBCEF=${USE_LIBCEF}
 	LUA_USE_POPEN Rtt_AUTHORING_SIMULATOR Rtt_LUA_COMPILER Rtt_SIMULATOR LUA_DL_DLOPEN
 	Rtt_LINUX_ENV ALMIXER_COMPILE_WITHOUT_SDL SOUND_SUPPORTS_WAV SOUND_SUPPORTS_MPG123 SOUND_SUPPORTS_OGG
 	OPT_GENERIC HAVE_STRERROR NO_REAL ENABLE_ALMIXER_THREADS LINUX_LIB) 
 
 target_compile_definitions( Solar2DBuilder PUBLIC
 	Rtt_BUILD_REVISION=${BUILD_NUMBER} Rtt_BUILD_YEAR=${YEAR}
-	LUA_USE_POPEN Rtt_LUA_COMPILER Rtt_SIMULATOR CORONABUILDER_LINUX LUA_DL_DLOPEN 
+	LUA_USE_POPEN Rtt_LUA_COMPILER Rtt_SIMULATOR Rtt_NO_GUI CORONABUILDER_LINUX CORONABUILDER_HTML5 CORONABUILDER_ANDROID CORONABUILDER_WIN32 LUA_DL_DLOPEN 
 	Rtt_LINUX_ENV ALMIXER_COMPILE_WITHOUT_SDL SOUND_SUPPORTS_WAV SOUND_SUPPORTS_MPG123 SOUND_SUPPORTS_OGG
 	OPT_GENERIC HAVE_STRERROR NO_REAL ENABLE_ALMIXER_THREADS LINUX_LIB) 
 
-target_link_libraries(Solar2D	dl GL z pthread openal freetype png jpeg crypto curl SDL2 ${LIBCEF})
-target_link_libraries(Solar2DSimulator	dl GL z pthread openal freetype png jpeg crypto curl SDL2 ${LIBCEF})
+target_link_libraries(Solar2D ${SOLAR2D_LIBRARIES} PkgConfig::X11)
+target_link_libraries(Solar2DSimulator ${SOLAR2D_LIBRARIES} PkgConfig::X11)
 
 # Enabling functions loaded from dlopen call a function from the Solar2DSimulator
-target_link_options(Solar2D BEFORE PUBLIC -export-dynamic)
-target_link_options(Solar2DSimulator BEFORE PUBLIC -export-dynamic)
+set_target_properties(Solar2D Solar2DSimulator PROPERTIES ENABLE_EXPORTS ON)
 
-target_link_libraries(Solar2DBuilder dl GL z pthread openal freetype png jpeg crypto curl SDL2)
+target_link_libraries(Solar2DBuilder ${SOLAR2D_LIBRARIES})
+target_link_libraries(Solar2DConsole dl pthread OpenGL::GL OpenSSL::Crypto PkgConfig::SDL2)
+
+target_compile_definitions( Solar2DConsole PUBLIC
+	Rtt_BUILD_REVISION=${BUILD_NUMBER} Rtt_BUILD_YEAR=${YEAR}
+	Rtt_LINUX_ENV)
+
+if(LIVE_SERVER)
+	add_dependencies(Solar2DSimulator Solar2DLiveServer)
+
+	target_compile_definitions( Solar2DLiveServer PUBLIC
+		Rtt_BUILD_REVISION=${BUILD_NUMBER} Rtt_BUILD_YEAR=${YEAR}
+		Rtt_LINUX_ENV)
+
+	target_link_libraries(Solar2DLiveServer dl pthread OpenGL::GL OpenSSL::SSL OpenSSL::Crypto PkgConfig::SDL2 PkgConfig::LIBEVENT)
+endif()
 
 # build template
-add_custom_target(create_template ALL 
-	COMMAND ${CMAKE_COMMAND} -E tar cfvz "${CMAKE_CURRENT_BINARY_DIR}/Resources/linuxtemplate_x64.tgz" "./Solar2D"
-	DEPENDS Solar2D)
+set(LINUX_TEMPLATE "${CMAKE_CURRENT_BINARY_DIR}/Resources/linuxtemplate_x64.tgz")
+
+add_custom_command(OUTPUT "${LINUX_TEMPLATE}"
+	COMMAND ${CMAKE_COMMAND} -E tar cfz "${LINUX_TEMPLATE}" "./Solar2D"
+	DEPENDS Solar2D
+	VERBATIM)
+add_custom_target(create_template ALL DEPENDS "${LINUX_TEMPLATE}")
 
 
 # build Resources
 include(platform/linux/CMakeResources.txt)
+include(platform/linux/CMakeWebView.cmake)
+
+# package_release.py names the package after it
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/version.txt" "${YEAR}.${BUILD_NUMBER}")
 
 # install binaries
 install(TARGETS Solar2D RUNTIME DESTINATION bin/Solar2D)
 install(TARGETS Solar2DSimulator RUNTIME DESTINATION bin/Solar2D)
+install(TARGETS Solar2DConsole RUNTIME DESTINATION bin/Solar2D)
 install(TARGETS Solar2DBuilder RUNTIME DESTINATION bin/Solar2D)
+
+if(LIVE_SERVER)
+	install(TARGETS Solar2DLiveServer RUNTIME DESTINATION bin/Solar2D)
+endif()
 
 # install Resources
 install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Resources/" DESTINATION bin/Solar2D/Resources USE_SOURCE_PERMISSIONS)
+
+# install the entry for the application menu, which needs the folder that "cmake --install" was given
+install(SCRIPT "${CORONA_ROOT}/platform/linux/CMakeDesktopEntry.cmake")
+install(FILES "${CORONA_ROOT}/platform/linux/snapcraft/snap/gui/solar2d.svg" DESTINATION share/icons/hicolor/scalable/apps RENAME solar2d-simulator.svg)

@@ -62,42 +62,7 @@ namespace Rtt
 		LinuxSimulatorView();
 		virtual ~LinuxSimulatorView();
 
-		static void OnLinuxPluginGet(const char* appPath, const char* appName, LinuxPlatform* platform);
 		static void GetRecentDocs(LightPtrArray<RecentProjectInfo>* listPointer);
-
-	};
-
-	//
-	// Skins
-	//
-
-	struct SkinProperties
-	{
-		std::string device;
-		int screenOriginX;
-		int screenOriginY;
-		int screenWidth;
-		int screenHeight;
-		int androidDisplayApproximateDpi;
-		std::string displayManufacturer;
-		std::string displayName;
-		bool isUprightOrientationPortrait;
-		bool supportsScreenRotation;
-		std::string windowTitleBarName;
-		std::string skinTitle;
-		bool selected;
-	};
-
-	struct Skins
-	{
-		bool Load(lua_State* L);
-		const std::map<std::string, SkinProperties>* GetSkins(const std::string& tabname) const;
-		int Count() const { return fSkins.size(); }
-
-	private:
-
-		bool Load(lua_State* L, const std::string& filePath, SkinProperties& skin);
-		std::map<std::string, std::map<std::string, SkinProperties>> fSkins;	// <tab, <filename, properties>>
 	};
 
 }; // namespace Rtt

@@ -1,308 +1,351 @@
 #include "Rtt_LinuxMouseListener.h"
 #include "Rtt_MPlatformDevice.h"
 #include "Rtt_LinuxApp.h"
+#include "Rtt_LinuxKeyListener.h"
+#include "Display/Rtt_Display.h"
+
+using namespace std;
 
 namespace Rtt
 {
+	// How far a press may move and still be a tap, in pixels
+	static const int kMouseTapTolerance = 1;
+	static const int kFingerTapTolerance = 40;
+
+	// The longest time between the taps of a multiple tap, in milliseconds
+	static const Uint32 kMultitapTime = 500;
+
+	// Windows' default for the lines and the characters that one step of a wheel scrolls
+	static const float kLinesPerWheelStep = 3;
+
+	bool LinuxMouseListener::Point::IsWithin(int distance, const Point& other) const
+	{
+		return abs(x - other.x) <= distance && abs(y - other.y) <= distance;
+	}
+
 	LinuxMouseListener::LinuxMouseListener()
-		: fScaleX(1)
-		, fScaleY(1)
+		: fIsMouseTouching(false)
+		, fButtons(0)
+		, fFingerTapCount(0)
+		, fFingerTapTime(0)
+		, fFingerTapPoint({ 0, 0 })
 	{
 	}
 
-	//  touch
-	void LinuxMouseListener::TouchDown(int x, int y, int fid)
+	void LinuxMouseListener::OnEvent(const SDL_Event& evt, SDL_Window* window, int modifierState)
 	{
-		x = (int)(x / fScaleX);
-		y = (int)(y / fScaleY);
+		const int menuHeight = app->GetMenuHeight();
 
-		// sanity check
-		bool notifyMultitouch = app->GetRuntime()->Platform().GetDevice().DoesNotify(MPlatformDevice::kMultitouchEvent);
-		if (fStartPoint.find(fid) != fStartPoint.end() || (!notifyMultitouch && fStartPoint.size() > 0))
-		{
-			return;
-		}
-
-		fStartPoint[fid] = pt(x, y);
-
-		TouchEvent t((float)x, (float)y, (float)x, (float)y, TouchEvent::kBegan);
-
-		// it must not be ZERO!
-		t.SetId((void*)(fid + 1));
-
-#if Rtt_DEBUG_TOUCH
-		printf("TouchDown %d(%d, %d)\n", fid, x, y);
-#endif
-
-		if (notifyMultitouch)
-		{
-			MultitouchEvent t2(&t, 1);
-			DispatchEvent(t2);
-		}
-		else
-		{
-			DispatchEvent(t);
-		}
-	}
-
-	void LinuxMouseListener::TouchMoved(int x, int y, int fid)
-	{
-		x = (int)(x / fScaleX);
-		y = (int)(y / fScaleY);
-
-#if Rtt_DEBUG_TOUCH
-		// Commented out b/c it's very noisy
-		//printf("TouchMoved %d(%d, %d)\n", id, x, y);
-#endif
-
-		// sanity check
-		if (fStartPoint.find(fid) == fStartPoint.end())
-		{
-			return;
-		}
-
-		TouchEvent t((float)x, (float)y, (float)fStartPoint[fid].x, (float)fStartPoint[fid].y, TouchEvent::kMoved);
-
-		// it must not be ZERO!
-		t.SetId((void*)(fid + 1));
-
-		bool notifyMultitouch = app->GetRuntime()->Platform().GetDevice().DoesNotify(MPlatformDevice::kMultitouchEvent);
-		if (notifyMultitouch)
-		{
-			MultitouchEvent t2(&t, 1);
-			DispatchEvent(t2);
-		}
-		else
-		{
-			DispatchEvent(t);
-		}
-	}
-
-	void LinuxMouseListener::TouchUp(int x, int y, int fid)
-	{
-		x = (int)(x / fScaleX);
-		y = (int)(y / fScaleY);
-
-		// sanity check
-		if (fStartPoint.find(fid) == fStartPoint.end())
-		{
-			return;
-		}
-
-		TouchEvent t((float)x, (float)y, (float)fStartPoint[fid].x, (float)fStartPoint[fid].y, TouchEvent::kEnded);
-
-		// it must not be ZERO!
-		t.SetId((void*)(fid + 1));
-
-#if Rtt_DEBUG_TOUCH
-		printf("TouchUp %d(%d, %d)\n", fid, x, y);
-#endif
-
-		bool notifyMultitouch = app->GetRuntime()->Platform().GetDevice().DoesNotify(MPlatformDevice::kMultitouchEvent);
-		if (notifyMultitouch)
-		{
-			MultitouchEvent t2(&t, 1);
-			DispatchEvent(t2);
-		}
-		else
-		{
-			DispatchEvent(t);
-		}
-
-		// Dispatch a "tap" event if mouse button was released in the same position it was pressed in.
-		int dx = abs(fStartPoint[fid].x - x);
-		int dy = abs(fStartPoint[fid].y - y);
-		const int delta = 10;
-		if (dx < delta && dy < delta)
-		{
-			Rtt::TapEvent event(x, y, fid + 1);
-			DispatchEvent(event);
-		}
-
-		fStartPoint.erase(fid);
-	}
-
-	void LinuxMouseListener::DispatchEvent(const MEvent& e) const
-	{
-		app->GetRuntime()->DispatchEvent(e);
-	}
-
-	void LinuxMouseListener::OnEvent(const SDL_Event& evt, SDL_Window* window)
-	{
 		switch (evt.type)
 		{
 		case SDL_FINGERDOWN:
-		{
-			int w, h;
-			SDL_GetWindowSize(window, &w, &h);
-			const SDL_TouchFingerEvent& ef = evt.tfinger;
-			TouchDown(w * ef.x, h * ef.y, ef.fingerId);
-			break;
-		}
 		case SDL_FINGERUP:
-		{
-			int w, h;
-			SDL_GetWindowSize(window, &w, &h);
-			const SDL_TouchFingerEvent& ef = evt.tfinger;
-			TouchUp(w * ef.x, h * ef.y, ef.fingerId);
-			break;
-		}
 		case SDL_FINGERMOTION:
-		{
-			int w, h;
-			SDL_GetWindowSize(window, &w, &h);
-			const SDL_TouchFingerEvent& ef = evt.tfinger;
-			TouchMoved(w * ef.x, h * ef.y, ef.fingerId);
+			OnFinger(evt.tfinger, window);
 			break;
-		}
 
 		case SDL_MOUSEBUTTONDOWN:
 		{
-			const SDL_MouseButtonEvent& b = evt.button;
-			if (b.which != SDL_TOUCH_MOUSEID)
+			const Point point = { evt.button.x, evt.button.y - menuHeight };
+			fButtons |= SDL_BUTTON(evt.button.button);
+			SendMouse(MouseEvent::kDown, point, 0, 0, modifierState);
+
+			// SDL makes these mouse events from a finger, whose own events make the touch.
+			if (evt.button.button == SDL_BUTTON_LEFT && evt.button.which != SDL_TOUCH_MOUSEID && fTouches.count(kMouseTouchIndex) == 0)
 			{
-				int x = b.x;
-				int y = b.y;
-				y -= app->GetMenuHeight();
-
-				float scrollWheelDeltaX = 0;
-				float scrollWheelDeltaY = 0;
-
-				// Fetch the mouse's current up/down buttons states.
-				bool isPrimaryDown = SDL_GetMouseState(NULL, NULL) & SDL_BUTTON(SDL_BUTTON_LEFT);
-				bool isSecondaryDown = SDL_GetMouseState(NULL, NULL) & SDL_BUTTON(SDL_BUTTON_RIGHT);
-				bool isMiddleDown = SDL_GetMouseState(NULL, NULL) & SDL_BUTTON(SDL_BUTTON_MIDDLE);
-
-				// Fetch the current state of the "shift", "alt", and "ctrl" keys.
-				const Uint8* key = SDL_GetKeyboardState(NULL);
-				bool IsAltDown = key[SDL_SCANCODE_LALT] | key[SDL_SCANCODE_RALT];
-				bool IsShiftDown = key[SDL_SCANCODE_LSHIFT] | key[SDL_SCANCODE_RSHIFT];
-				bool IsControlDown = key[SDL_SCANCODE_LCTRL] | key[SDL_SCANCODE_RCTRL];
-				bool IsCommandDown = key[SDL_SCANCODE_LGUI] | key[SDL_SCANCODE_RGUI];
-
-				Rtt::MouseEvent::MouseEventType eventType = Rtt::MouseEvent::kDown;
-				Rtt::MouseEvent mouseEvent(eventType, x, y, Rtt_FloatToReal(scrollWheelDeltaX), Rtt_FloatToReal(scrollWheelDeltaY), 0, isPrimaryDown, isSecondaryDown, isMiddleDown, IsShiftDown, IsAltDown, IsControlDown, IsCommandDown);
-
-				DispatchEvent(mouseEvent);
-				TouchDown(x, y, 0);
-			}
-			break;
-		}
-
-		case SDL_MOUSEMOTION:
-		{
-			const SDL_MouseButtonEvent& b = evt.button;
-			if (b.which != SDL_TOUCH_MOUSEID)
-			{
-				int x = b.x;
-				int y = b.y;
-				y -= app->GetMenuHeight();
-
-				float scrollWheelDeltaX = 0;
-				float scrollWheelDeltaY = 0;
-
-				// Fetch the mouse's current up/down buttons states.
-				bool isPrimaryDown = SDL_GetMouseState(NULL, NULL) & SDL_BUTTON(SDL_BUTTON_LEFT);
-				bool isSecondaryDown = SDL_GetMouseState(NULL, NULL) & SDL_BUTTON(SDL_BUTTON_RIGHT);
-				bool isMiddleDown = SDL_GetMouseState(NULL, NULL) & SDL_BUTTON(SDL_BUTTON_MIDDLE);
-
-				// Fetch the current state of the "shift", "alt", and "ctrl" keys.
-				const Uint8* key = SDL_GetKeyboardState(NULL);
-				bool IsAltDown = key[SDL_SCANCODE_LALT] | key[SDL_SCANCODE_RALT];
-				bool IsShiftDown = key[SDL_SCANCODE_LSHIFT] | key[SDL_SCANCODE_RSHIFT];
-				bool IsControlDown = key[SDL_SCANCODE_LCTRL] | key[SDL_SCANCODE_RCTRL];
-				bool IsCommandDown = key[SDL_SCANCODE_LGUI] | key[SDL_SCANCODE_RGUI];
-
-				Rtt::MouseEvent::MouseEventType eventType = Rtt::MouseEvent::kMove;
-
-				// Determine if this is a "drag" event.
-				if (isPrimaryDown || isSecondaryDown || isMiddleDown)
-				{
-					eventType = Rtt::MouseEvent::kDrag;
-				}
-
-				Rtt::MouseEvent mouseEvent(eventType, x, y, Rtt_FloatToReal(scrollWheelDeltaX), Rtt_FloatToReal(scrollWheelDeltaY), 0,
-					isPrimaryDown, isSecondaryDown, isMiddleDown, IsShiftDown, IsAltDown, IsControlDown, IsCommandDown);
-
-#if Rtt_DEBUG_TOUCH
-				//			printf("MouseEvent(%d, %d)\n", b.x, b.y);
-#endif
-
-				DispatchEvent(mouseEvent);
-				TouchMoved(x, y, 0);
+				fIsMouseTouching = true;
+				BeginTouch(kMouseTouchIndex, point);
 			}
 			break;
 		}
 
 		case SDL_MOUSEBUTTONUP:
 		{
-			const SDL_MouseButtonEvent& b = evt.button;
-			if (b.which != SDL_TOUCH_MOUSEID)
+			// The button went down elsewhere, such as in the previous project.
+			if ((fButtons & SDL_BUTTON(evt.button.button)) == 0)
 			{
-				int x = b.x;
-				int y = b.y;
-				y -= app->GetMenuHeight();
+				break;
+			}
 
-				float scrollWheelDeltaX = 0;
-				float scrollWheelDeltaY = 0;
+			const Point point = { evt.button.x, evt.button.y - menuHeight };
+			fButtons &= ~SDL_BUTTON(evt.button.button);
+			SendMouse(MouseEvent::kUp, point, 0, 0, modifierState);
 
-				// Fetch the mouse's current up/down buttons states.
-				bool isPrimaryDown = SDL_GetMouseState(NULL, NULL) & SDL_BUTTON(SDL_BUTTON_LEFT);
-				bool isSecondaryDown = SDL_GetMouseState(NULL, NULL) & SDL_BUTTON(SDL_BUTTON_RIGHT);
-				bool isMiddleDown = SDL_GetMouseState(NULL, NULL) & SDL_BUTTON(SDL_BUTTON_MIDDLE);
+			if (evt.button.button == SDL_BUTTON_LEFT && evt.button.which != SDL_TOUCH_MOUSEID && fIsMouseTouching)
+			{
+				Touch& touch = fTouches[kMouseTouchIndex];
+				const bool isTap = point.IsWithin(kMouseTapTolerance, touch.start);
+				touch.last = point;
+				EndMouseTouch();
 
-				// Fetch the current state of the "shift", "alt", and "ctrl" keys.
-				const Uint8* key = SDL_GetKeyboardState(NULL);
-				bool IsAltDown = key[SDL_SCANCODE_LALT] | key[SDL_SCANCODE_RALT];
-				bool IsShiftDown = key[SDL_SCANCODE_LSHIFT] | key[SDL_SCANCODE_RSHIFT];
-				bool IsControlDown = key[SDL_SCANCODE_LCTRL] | key[SDL_SCANCODE_RCTRL];
-				bool IsCommandDown = key[SDL_SCANCODE_LGUI] | key[SDL_SCANCODE_RGUI];
+				if (isTap)
+				{
+					// Windows knows only single and double clicks.
+					SendTap(point, evt.button.clicks % 2 == 0 ? 2 : 1);
+				}
+			}
+			break;
+		}
 
-				Rtt::MouseEvent::MouseEventType eventType = Rtt::MouseEvent::kUp;
-				Rtt::MouseEvent mouseEvent(eventType, x, y, Rtt_FloatToReal(scrollWheelDeltaX), Rtt_FloatToReal(scrollWheelDeltaY), 0, isPrimaryDown, isSecondaryDown, isMiddleDown, IsShiftDown, IsAltDown, IsControlDown, IsCommandDown);
+		case SDL_MOUSEMOTION:
+		{
+			const Point point = { evt.motion.x, evt.motion.y - menuHeight };
+			fButtons &= evt.motion.state;
+			const bool isDragging = fButtons & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK | SDL_BUTTON_MMASK);
+			SendMouse(isDragging ? MouseEvent::kDrag : MouseEvent::kMove, point, 0, 0, modifierState);
 
-				DispatchEvent(mouseEvent);
-				TouchUp(x, y, 0);
+			if (evt.motion.which != SDL_TOUCH_MOUSEID && fIsMouseTouching)
+			{
+				if (fButtons & SDL_BUTTON_LMASK)
+				{
+					MoveTouch(kMouseTouchIndex, point);
+				}
+				else
+				{
+					// The button was released where no window of the app has seen it.
+					EndMouseTouch();
+				}
 			}
 			break;
 		}
 
 		case SDL_MOUSEWHEEL:
 		{
-			const SDL_MouseWheelEvent& w = evt.wheel;
-			if (w.which != SDL_TOUCH_MOUSEID)
-			{
-				int scrollWheelDeltaX = w.x;
-				int scrollWheelDeltaY = w.y;
-				int x = w.x;
-				int y = w.y;
-				y -= app->GetMenuHeight();
+			Point point;
+			SDL_GetMouseState(&point.x, &point.y);
+			point.y -= menuHeight;
 
-				// Fetch the mouse's current up/down buttons states.
-				bool isPrimaryDown = SDL_GetMouseState(NULL, NULL) & SDL_BUTTON(SDL_BUTTON_LEFT);
-				bool isSecondaryDown = SDL_GetMouseState(NULL, NULL) & SDL_BUTTON(SDL_BUTTON_RIGHT);
-				bool isMiddleDown = SDL_GetMouseState(NULL, NULL) & SDL_BUTTON(SDL_BUTTON_MIDDLE);
-
-				// Fetch the current state of the "shift", "alt", and "ctrl" keys.
-				const Uint8* key = SDL_GetKeyboardState(NULL);
-				bool IsAltDown = key[SDL_SCANCODE_LALT] | key[SDL_SCANCODE_RALT];
-				bool IsShiftDown = key[SDL_SCANCODE_LSHIFT] | key[SDL_SCANCODE_RSHIFT];
-				bool IsControlDown = key[SDL_SCANCODE_LCTRL] | key[SDL_SCANCODE_RCTRL];
-				bool IsCommandDown = key[SDL_SCANCODE_LGUI] | key[SDL_SCANCODE_RGUI];
-
-				Rtt::MouseEvent::MouseEventType eventType = Rtt::MouseEvent::kScroll;
-				Rtt::MouseEvent mouseEvent(eventType, x, y, Rtt_FloatToReal(scrollWheelDeltaX), Rtt_FloatToReal(scrollWheelDeltaY), 0,
-					isPrimaryDown, isSecondaryDown, isMiddleDown, IsShiftDown, IsAltDown, IsControlDown, IsCommandDown);
-
-#if Rtt_DEBUG_TOUCH
-				//			printf("MouseEvent(%d, %d)\n", b.x, b.y);
-#endif
-
-				DispatchEvent(mouseEvent);
-			}
+			Runtime* runtime = app->GetRuntime();
+			const float pixelsPerStep = Rtt_RealToFloat(runtime->Platform().GetStandardFontSize()) * kLinesPerWheelStep;
+			const float scrollX = evt.wheel.preciseX * pixelsPerStep * Rtt_RealToFloat(runtime->GetDisplay().GetSxUpright());
+			const float scrollY = (0 - evt.wheel.preciseY) * pixelsPerStep * Rtt_RealToFloat(runtime->GetDisplay().GetSyUpright());
+			SendMouse(MouseEvent::kScroll, point, scrollX, scrollY, modifierState);
 			break;
 		}
-		}		// switch
+		}
 	}
 
+	void LinuxMouseListener::OnFinger(const SDL_TouchFingerEvent& event, SDL_Window* window)
+	{
+		int width, height;
+		SDL_GetWindowSize(window, &width, &height);
+		const Point point = { (int)(event.x * width), (int)(event.y * height) - app->GetMenuHeight() };
+
+		auto finger = fFingerIndexes.find(event.fingerId);
+
+		if (event.type == SDL_FINGERDOWN)
+		{
+			if (finger != fFingerIndexes.end())
+			{
+				return;
+			}
+
+			// The first finger on the screen is the one that an app without multitouch hears about.
+			int index = fTouches.empty() ? 0 : 1;
+
+			while (fTouches.count(index) > 0)
+			{
+				index++;
+			}
+
+			fFingerIndexes[event.fingerId] = index;
+
+			if (index == 0 && !point.IsWithin(kFingerTapTolerance, fFingerTapPoint))
+			{
+				fFingerTapCount = 0;
+			}
+
+			BeginTouch(index, point);
+			return;
+		}
+
+		if (finger == fFingerIndexes.end())
+		{
+			return;
+		}
+
+		const int index = finger->second;
+		auto found = fTouches.find(index);
+
+		if (found == fTouches.end())
+		{
+			return;
+		}
+
+		Touch& touch = found->second;
+
+		if (!point.IsWithin(kFingerTapTolerance, touch.start))
+		{
+			touch.canBecomeTap = false;
+		}
+
+		if (event.type == SDL_FINGERMOTION)
+		{
+			MoveTouch(index, point);
+			return;
+		}
+
+		const bool isTap = index == 0 && touch.canBecomeTap;
+		const Point start = touch.start;
+		touch.last = point;
+		fFingerIndexes.erase(finger);
+		EndTouch(index);
+
+		if (isTap)
+		{
+			const bool isRepeated = fFingerTapCount > 0 && event.timestamp - fFingerTapTime <= kMultitapTime;
+			fFingerTapCount = isRepeated ? fFingerTapCount + 1 : 1;
+			fFingerTapTime = event.timestamp;
+			fFingerTapPoint = start;
+			SendTap(point, fFingerTapCount);
+		}
+		else if (index == 0)
+		{
+			fFingerTapCount = 0;
+		}
+	}
+
+	void LinuxMouseListener::OnReleaseElsewhere(const SDL_Event& evt)
+	{
+		if (evt.type == SDL_FINGERUP)
+		{
+			auto finger = fFingerIndexes.find(evt.tfinger.fingerId);
+
+			if (finger != fFingerIndexes.end())
+			{
+				const int index = finger->second;
+				fFingerIndexes.erase(finger);
+				EndTouch(index);
+			}
+		}
+		else if (evt.type == SDL_MOUSEBUTTONUP)
+		{
+			fButtons &= ~SDL_BUTTON(evt.button.button);
+
+			if (evt.button.button == SDL_BUTTON_LEFT && evt.button.which != SDL_TOUCH_MOUSEID)
+			{
+				EndMouseTouch();
+			}
+		}
+	}
+
+	void LinuxMouseListener::Reset()
+	{
+		fTouches.clear();
+		fFingerIndexes.clear();
+		fIsMouseTouching = false;
+		fButtons = 0;
+		fFingerTapCount = 0;
+	}
+
+	void LinuxMouseListener::CancelTouches()
+	{
+		map<int, Touch> touches;
+		touches.swap(fTouches);
+		fFingerIndexes.clear();
+		fIsMouseTouching = false;
+		fFingerTapCount = 0;
+
+		for (const auto& touch : touches)
+		{
+			SendTouch(touch.first, touch.second, TouchEvent::kCancelled);
+		}
+	}
+
+	void LinuxMouseListener::BeginTouch(int index, const Point& point)
+	{
+		if (fTouches.count(index) > 0)
+		{
+			return;
+		}
+
+		const Touch touch = { point, point, true };
+		fTouches[index] = touch;
+		SendTouch(index, touch, TouchEvent::kBegan);
+	}
+
+	void LinuxMouseListener::MoveTouch(int index, const Point& point)
+	{
+		auto touch = fTouches.find(index);
+
+		if (touch != fTouches.end())
+		{
+			touch->second.last = point;
+
+			// A listener may cancel the touches, which deletes this one.
+			const Touch moved = touch->second;
+			SendTouch(index, moved, TouchEvent::kMoved);
+		}
+	}
+
+	void LinuxMouseListener::EndTouch(int index)
+	{
+		auto touch = fTouches.find(index);
+
+		if (touch != fTouches.end())
+		{
+			const Touch ended = touch->second;
+			fTouches.erase(touch);
+			SendTouch(index, ended, TouchEvent::kEnded);
+		}
+	}
+
+	void LinuxMouseListener::EndMouseTouch()
+	{
+		if (fIsMouseTouching)
+		{
+			fIsMouseTouching = false;
+			EndTouch(kMouseTouchIndex);
+		}
+	}
+
+	LinuxMouseListener::Point LinuxMouseListener::ToDevicePoint(const Point& point)
+	{
+		Point result = point;
+		app->GetContext()->ConvertToDevicePoint(result.x, result.y);
+		return result;
+	}
+
+	void LinuxMouseListener::SendMouse(MouseEvent::MouseEventType type, const Point& point, float scrollX, float scrollY, int modifierState) const
+	{
+		const ModifierKeys modifiers(modifierState);
+		const Point position = ToDevicePoint(point);
+		MouseEvent event(type, Rtt_IntToReal(position.x), Rtt_IntToReal(position.y), Rtt_FloatToReal(scrollX), Rtt_FloatToReal(scrollY), 0,
+			(fButtons & SDL_BUTTON_LMASK) != 0, (fButtons & SDL_BUTTON_RMASK) != 0, (fButtons & SDL_BUTTON_MMASK) != 0,
+			modifiers.isShiftDown, modifiers.isAltDown, modifiers.isCtrlDown, modifiers.isCommandDown);
+		app->GetRuntime()->DispatchEvent(event);
+	}
+
+	void LinuxMouseListener::SendTouch(int index, const Touch& touch, TouchEvent::Phase phase) const
+	{
+		// A touch can end while the project is suspended, which does not hear of it.
+		if (app->IsSuspended())
+		{
+			return;
+		}
+
+		const Point last = ToDevicePoint(touch.last);
+		const Point start = ToDevicePoint(touch.start);
+		TouchEvent event(Rtt_IntToReal(last.x), Rtt_IntToReal(last.y), Rtt_IntToReal(start.x), Rtt_IntToReal(start.y), phase);
+
+		// it must not be ZERO!
+		event.SetId((void*)(intptr_t)(index + 1));
+
+		Runtime* runtime = app->GetRuntime();
+
+		if (runtime->Platform().GetDevice().DoesNotify(MPlatformDevice::kMultitouchEvent))
+		{
+			runtime->DispatchEvent(MultitouchEvent(&event, 1));
+		}
+		else if (index == 0)
+		{
+			runtime->DispatchEvent(event);
+		}
+	}
+
+	void LinuxMouseListener::SendTap(const Point& point, int tapCount) const
+	{
+		const Point position = ToDevicePoint(point);
+		app->GetRuntime()->DispatchEvent(TapEvent(Rtt_IntToReal(position.x), Rtt_IntToReal(position.y), tapCount));
+	}
 }

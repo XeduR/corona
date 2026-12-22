@@ -22,48 +22,18 @@ namespace Rtt
 {
 	LinuxDisplayObject::LinuxDisplayObject(const Rect& bounds)
 		: PlatformDisplayObject()
-		, fBounds(bounds)
-		, fLuaReference(NULL)
+		, fSelfBounds(bounds)
+		, fIsNativeVisible(true)
 	{
-		// Note: Setting the reference point to center is not done in any of the other implementations because
-		// fSelfBounds is already centered/converted unlike this implementation.
-		// This solves the problem, but will possibly be a problem if/when we support object resizing.
-		// Either this code should be converted to center fSelfBounds initially or the
-		// subclass virtual function will need to account for the offset.
-
-		Real w = bounds.Width();
-		Real h = bounds.Height();
-		Real halfW = Rtt_RealDiv2(w);
-		Real halfH = Rtt_RealDiv2(h);
-
-		// The UIView's self transform is relative to it's center, but the DisplayObject's
-		// transform included that translation, so we need to factor this out during Build()
-		// NOTE: The incoming bounds are in content coordinates, not native UIView coordinates,
-		// so we must record these separately instead of relying on the values of [fView center]
-		float fViewCenterX = bounds.xMin + halfW;
-		float fViewCenterY = bounds.yMin + halfH;
-
-		// If running in the Corona simulator, then fetch its current zoom level scale.
-		//CacheSimulatorScale();
-
-		// Update DisplayObject so that it corresponds to the actual position of the UIView
-		// where DisplayObject's self bounds will be centered around its local origin.
-		Translate(fViewCenterX, fViewCenterY);
-
-		// The self bounds needs to be centered around DisplayObject's local origin
-		// even though UIView's bounds will not be.
-		fBounds.MoveCenterToOrigin();
+		// Convert the given x/y coordinates from a top-left reference point to a center reference point.
+		Translate(bounds.xMin + Rtt_RealDiv2(bounds.Width()), bounds.yMin + Rtt_RealDiv2(bounds.Height()));
+		fSelfBounds.MoveCenterToOrigin();
 
 		app->AddDisplayObject(this);
 	}
 
 	LinuxDisplayObject::~LinuxDisplayObject()
 	{
-		if (fHandle && fHandle->IsValid())
-		{
-			CoronaLuaDeleteRef(fHandle->Dereference(), fLuaReference);
-			fLuaReference = NULL;
-		}
 		app->RemoveDisplayObject(this);
 	}
 
@@ -77,11 +47,47 @@ namespace Rtt
 
 	void LinuxDisplayObject::GetSelfBounds(Rect& rect) const
 	{
-		rect = fBounds;
+		rect = fSelfBounds;
 	}
 
-	void LinuxDisplayObject::SetBackgroundVisible(bool isVisible)
+	void LinuxDisplayObject::SetSelfBounds(Real width, Real height)
 	{
+		if (width > Rtt_REAL_0)
+		{
+			fSelfBounds.Initialize(Rtt_RealDiv2(width), Rtt_RealDiv2(GetGeometricProperty(kHeight)));
+		}
+
+		if (height > Rtt_REAL_0)
+		{
+			fSelfBounds.Initialize(Rtt_RealDiv2(GetGeometricProperty(kWidth)), Rtt_RealDiv2(height));
+		}
+
+		Invalidate(kGeometryFlag | kStageBoundsFlag | kTransformFlag);
+	}
+
+	void LinuxDisplayObject::UpdateNativeBounds()
+	{
+		Rect bounds;
+		GetScreenBounds(bounds);
+		fNativeBounds = ToNativeBounds(bounds);
+	}
+
+	Rect LinuxDisplayObject::ToNativeBounds(const Rect& screenBounds)
+	{
+		const SDL_Rect screen = app->GetContext()->GetScreenArea();
+
+		Rect bounds;
+		bounds.xMin = Rtt_RealToInt(screenBounds.xMin);
+		bounds.yMin = Rtt_RealToInt(screenBounds.yMin);
+		bounds.xMax = Max(Rtt_RealToInt(screenBounds.xMax), Rtt_RealToInt(screenBounds.xMin) + 1);
+		bounds.yMax = Max(Rtt_RealToInt(screenBounds.yMax), Rtt_RealToInt(screenBounds.yMin) + 1);
+		bounds.Translate(Rtt_IntToReal(screen.x), Rtt_IntToReal(screen.y));
+		return bounds;
+	}
+
+	void LinuxDisplayObject::OnViewScaled(float factor)
+	{
+		Invalidate(kGeometryFlag | kStageBoundsFlag | kTransformFlag);
 	}
 
 	int LinuxDisplayObject::ValueForKey(lua_State* L, const char key[]) const
@@ -91,11 +97,11 @@ namespace Rtt
 		int result = 1;
 		if (strcmp("isVisible", key) == 0)
 		{
-			bool visible = true; // fWindow->IsShown();
-			lua_pushboolean(L, visible);
+			lua_pushboolean(L, fIsNativeVisible);
 		}
 		else if (strcmp("alpha", key) == 0)
 		{
+			lua_pushnumber(L, 1);
 		}
 		else if (strcmp("hasBackground", key) == 0)
 		{
@@ -108,10 +114,6 @@ namespace Rtt
 		return result;
 	}
 
-	void LinuxDisplayObject::showControls(bool val)
-	{
-	}
-
 	bool LinuxDisplayObject::SetValueForKey(lua_State* L, const char key[], int valueIndex)
 	{
 		Rtt_ASSERT(key);
@@ -119,14 +121,19 @@ namespace Rtt
 		bool result = true;
 		if (strcmp("isVisible", key) == 0)
 		{
-			bool visible = lua_toboolean(L, valueIndex) ? true : false;
-			//			fWindow->Show(visible);
+			if (lua_isboolean(L, valueIndex))
+			{
+				fIsNativeVisible = lua_toboolean(L, valueIndex);
+
+				if (!fIsNativeVisible && app->GetNativeFocus() == this)
+				{
+					app->SetNativeFocus(NULL);
+				}
+			}
 		}
-		else if (strcmp("alpha", key) == 0)
+		else if (strcmp("alpha", key) == 0 || strcmp("hasBackground", key) == 0)
 		{
-		}
-		else if (strcmp("hasBackground", key) == 0)
-		{
+			CoronaLuaWarning(L, "Native UI objects on Linux do not support the \"%s\" property.", key);
 		}
 		else
 		{
@@ -135,35 +142,15 @@ namespace Rtt
 		return result;
 	}
 
-	void LinuxDisplayObject::setBackgroundColor(Uint8 r, Uint8 g, Uint8 b, Uint8 a)
-	{
-		// todo
-	}
-
 	void LinuxDisplayObject::Prepare(const Display& display)
 	{
 		Super::Prepare(display);
+
 		if (ShouldPrepare())
 		{
-			GetScreenBounds(fBounds);
-		}
-	}
-
-	void LinuxDisplayObject::addEventListener(lua_State* L)
-	{
-		// Store callback
-		if (lua_isstring(L, 2))
-		{
-			const char* eventName = lua_tostring(L, 2);
-			if (CoronaLuaIsListener(L, 3, eventName))
-			{
-				// deleted old
-				if (fLuaReference)
-				{
-					CoronaLuaDeleteRef(L, fLuaReference);
-				}
-				fLuaReference = CoronaLuaNewRef(L, 3); // listenerIndex=3
-			}
+			// The scale changes with the size of the window.
+			Preinitialize(display);
+			UpdateNativeBounds();
 		}
 	}
 

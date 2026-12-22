@@ -136,6 +136,9 @@ namespace Rtt
 		virtual void Suspend() const override { Rtt_ASSERT_MSG( 0, "Code should NOT be reached" ); }
 		virtual void Resume() const override { Rtt_ASSERT_MSG( 0, "Code should NOT be reached" ); }
 		virtual void GetSafeAreaInsetsPixels(Rtt_Real &top, Rtt_Real &left, Rtt_Real &bottom, Rtt_Real &right) const override;
+#ifdef Rtt_AUTHORING_SIMULATOR
+		virtual void SetCursorForRect(const char *cursorName, int x, int y, int width, int height) const override { return; }
+#endif
 		virtual int RunSystemCommand(std::string command) const;
 		virtual const std::string GetDirectoryPath() const;
 

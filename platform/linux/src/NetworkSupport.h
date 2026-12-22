@@ -12,21 +12,17 @@
 #ifndef _LinuxNetworkSupport_H_
 #define _LinuxNetworkSupport_H_
 
-#define WIN32_LEAN_AND_MEAN             // Exclude rarely-used stuff from Windows headers
-
 #include <map>
 #include <vector>
 #include <string>
-#include <curl/curl.h>
 #include "Rtt_LinuxContainer.h"
 
 typedef std::map<std::string, std::string>	StringMap;
 typedef std::vector<unsigned char>			ByteVector;
 typedef std::string							UTF8String;
 
-void paramValidationFailure(lua_State *luaState, char *message, ...);
+void paramValidationFailure(lua_State *luaState, const char *message, ...);
 bool isudatatype(lua_State *L, int idx, const char *name);
-UTF8String pathForTemporaryFileWithPrefix(const char *prefix, UTF8String pathDir);
 
 char * getContentType(const char *contentTypeHeader);
 char * getContentTypeEncoding(const char *contentTypeHeader);
@@ -37,17 +33,11 @@ bool isContentTypeHTML(const char *contentType);
 
 bool isContentTypeText(const char *contentType);
 
-char * getEncodingFromContent(const char *contentType, const char *content);
+UTF8String getEncodingFromContent(const char *contentType, const UTF8String& content);
 
 // ----------------------------------------------------------------------------
 
-UTF8String utf8_encode(const wchar_t * wideString);
-UTF8String utf8_encode(const wchar_t * wideString, int wideStringLen);
-const wchar_t * getWCHARs(UTF8String string);
-
-// ----------------------------------------------------------------------------
-
-class WinHttpRequestOperation;
+class NetworkRequestOperation;
 
 typedef enum {
 	UNKNOWN = 0,
@@ -68,7 +58,7 @@ public:
 	{
 		fFilename = filename;
 		fBaseDirectory = baseDirectory;
-		fFullPath = fullPath;
+		fFullPath = fullPath ? fullPath : "";	// a missing resource file has no path
 		fIsResourceFile = isResourceFile;
 	}
 
@@ -140,7 +130,7 @@ class NetworkRequestState: public ref_counted
 {
 public:
 
-	NetworkRequestState();
+	NetworkRequestState(NetworkRequestOperation* operation, const UTF8String& url, bool isDebug);
 	~NetworkRequestState();
 
 	void setError(UTF8String *message = NULL);
@@ -149,22 +139,21 @@ public:
 	void setResponseType(const char *responseType);
 	void setBytesEstimated(long long nBytesTransferred);
 	void setBytesTransferred(long long nBytesTransferred);
-	void incrementBytesTransferred(int newBytesTransferred);
-	void setDebugValue(char *debugValue, char *debugKey);
-	void setURL(const UTF8String& url) { fRequestURL = url; }
+	void incrementBytesTransferred(long long newBytesTransferred);
+	void setDebugValue(const char *debugKey, const UTF8String& debugValue);
 	void setStatus(int status) { fStatus = status; }
 
-	bool isError();
-	StringMap getResponseHeaders();
 	UTF8String getResponseHeaderValue(const char *headerKey);
 	Body* getResponseBody();
 	const char* getPhase();
 
 	int pushToLuaState(lua_State *L);
 
-	Body			fResponseBody;
-
 private:
+
+	void clearResponseBody();
+
+	Body			fResponseBody;
 
 	UTF8String		fRequestURL;
 	int				fStatus;
@@ -177,7 +166,7 @@ private:
 	long long		fBytesTransferred;
 	StringMap		fDebugValues;
 
-	int fRequestID;
+	NetworkRequestOperation* fOperation;
 };
 
 // ----------------------------------------------------------------------------
@@ -191,8 +180,6 @@ public:
 
 	bool callWithNetworkRequestState(NetworkRequestState *requestState);
 	void unregister();
-	lua_State* getLuaState() const { return fLuaState; }
-	CoronaLuaRef getCoronaLuaRef() const { return fLuaReference; }
 
 private:
 
@@ -201,7 +188,7 @@ private:
 
 	std::string fLastNotificationPhase;
 	uint32_t fMinNotificationIntervalMs;
-	uint32_t fLastNotificationTime;
+	uint64_t fLastNotificationTime;
 
 };
 
@@ -217,7 +204,6 @@ public:
 	UTF8String getRequestUrl();
 	UTF8String getRequestMethod();
 	ProgressDirection getProgressDirection();
-	UTF8String getRequestHeaderString();
 	StringMap* getRequestHeaders();
 	UTF8String* getRequestHeaderValue(const char *headerKey);
 	Body* getRequestBody();
@@ -227,17 +213,6 @@ public:
 	int getTimeout();
 	bool isDebug();
 	bool getHandleRedirects();
-	lua_State* getLuaState() const { return fL; };
-	FILE* getFileHandle() const { return fFileHandle; };
-	CURL* getCURL() const { return fCURL; };
-	CURLM* getMultiCURL() const { return fMultiCURL; };
-	void setCURL(CURLM* curlMulti, CURL* curl) { fCURL = curl; fMultiCURL = curlMulti; };
-	void setFileHandle(FILE* handle) { fFileHandle = handle; };
-	unsigned int getID() const { return fID; }
-	void cancel();
-
-	membuf fResponse;
-    UTF8String fResponseHeaders;
 
 private:
 
@@ -255,11 +230,6 @@ private:
 	LuaCallback*	fLuaCallback;
 	bool			fIsValid;
 	bool			fHandleRedirects;
-	lua_State* fL;
-	FILE* fFileHandle;
-	CURL* fCURL;
-	CURLM* fMultiCURL;
-	unsigned int fID;
 };
 
 #endif

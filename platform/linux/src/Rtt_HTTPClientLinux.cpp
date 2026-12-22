@@ -9,6 +9,8 @@
 
 #include "Rtt_HTTPClient.h"
 #include "Rtt_Lua.h"
+#include "Rtt_LinuxBuildThread.h"
+#include "Rtt_LinuxCertificates.h"
 #include "Rtt_LinuxContainer.h"
 #include <curl/curl.h>
 
@@ -21,6 +23,11 @@ namespace Rtt
 		size_t bytes = size * nmemb;
 		buf->append((char*)contents, bytes);
 		return bytes;
+	}
+
+	static int StopWithBuild(void*, curl_off_t, curl_off_t, curl_off_t, curl_off_t)
+	{
+		return LinuxBuildThread::IsStopRequested() ? 1 : 0;
 	}
 
 	static bool httpDownload(const char* url, String& errorMesg, const map<string, string>& headers, membuf* buf)
@@ -47,8 +54,18 @@ namespace Rtt
 
 		curl_easy_setopt(curl, CURLOPT_URL, url);	// set URL
 		curl_easy_setopt(curl, CURLOPT_VERBOSE, 0L);	// turn off full protocol/debug output (set to 1L to enable it)
-		curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 1L);	// disable progress meter (set to 0L to enable it)
+		curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);	// the progress function is called only without this option
+		curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, StopWithBuild);
 		curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);	// follow redirection
+		curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);	// an error page is not the requested file
+		SetCertificateAuthorities(curl);
+
+		// give up on a server that does not answer or stops sending
+		curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 60L);
+		curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
+		curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 60L);
+		curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);	// the Simulator downloads on a thread of its own
+
 		curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write2buf);	// set CURL callback, send all data to this function
 		curl_easy_setopt(curl, CURLOPT_WRITEDATA, buf);		// set response ptr for callback
 

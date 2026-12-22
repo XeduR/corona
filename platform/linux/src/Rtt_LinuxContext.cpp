@@ -9,7 +9,9 @@
 
 #define _chdir chdir
 #include <string.h>
+#include <filesystem>
 #include <fstream>
+#include <unistd.h>
 #include "Core/Rtt_Build.h"
 #include "Core/Rtt_Time.h"
 #include "Rtt_Runtime.h"
@@ -31,7 +33,8 @@
 #include "Rtt_MPlatformServices.h"
 #include "Rtt_LinuxApp.h"
 #include "Rtt_HTTPClient.h"
-#include "Rtt_LinuxCEF.h"
+#include "Rtt_LinuxWebProcess.h"
+#include "NetworkLibrary.h"
 #include <curl/curl.h>
 #include <utility>		// for pairs
 #include "lua.h"
@@ -40,12 +43,6 @@
 using namespace Rtt;
 using namespace std;
 
-static bool IsHomeScreen(string appName)
-{
-	return appName.compare(HOMESCREEN_ID) == 0;
-}
-
-// for redirecting output to Solar2DConsole
 extern "C"
 {
 	static int print2console(lua_State* L)
@@ -57,35 +54,37 @@ extern "C"
 namespace Rtt
 {
 
-	SolarAppContext::SolarAppContext(SDL_Window* window)
-		: fRuntime(NULL)
+	static Uint32 sLastContextId = 0;
+
+	SolarAppContext::SolarAppContext(SDL_Window* window, const PlatformSimulator::Config* simulatedDevice)
+		: fId(++sLastContextId)
+		, fRuntime(NULL)
 		, fRuntimeDelegate(new LinuxRuntimeDelegate())
 		, fPlatform(NULL)
 		, fTouchDeviceExist(false)
-		, fMode("normal")
 		, fIsDebApp(false)
 		, fLinuxSimulatorServices(NULL)
 		, fProjectSettings(new ProjectSettings())
+		, fSimulatedDevice(simulatedDevice)
+		, fView()
 		, fWindow(window)
+		, fAppWindow(NULL)
 		, fBeginRunLoop(true)
 	{
 	}
 
 	SolarAppContext::~SolarAppContext()
 	{
-		int w, h, x, y;
-		SDL_GetWindowPosition(fWindow, &x, &y);
-		SDL_GetWindowSize(fWindow, &w, &h);
-		h -= app->GetMenuHeight();
-		fConfig["x"] = x;
-		fConfig["y"] = y;
-		fConfig["w"] = w;
-		fConfig["h"] = h;
+		if (fAppWindow)
+		{
+			fAppWindow->Save(fConfig);
+		}
 
 		delete fRuntime;
 		delete fRuntimeDelegate;
 		delete fPlatform;
 		delete fLinuxSimulatorServices;
+		delete fAppWindow;
 		delete fProjectSettings;
 
 		setGlyphProvider(NULL);
@@ -93,10 +92,10 @@ namespace Rtt
 
 	void SolarAppContext::Init()
 	{
-		string appDir = GetSandboxPath(GetAppName());
+		string appDir = GetSandboxPath(fSandboxName);
 		if (!Rtt_IsDirectory(appDir.c_str()))
 		{
-			Rtt_MakeDirectory(appDir.c_str());
+			MakePrivateDirectory(appDir);
 		}
 
 		string documentsDir(appDir);
@@ -114,26 +113,27 @@ namespace Rtt
 
 		if (!Rtt_IsDirectory(documentsDir.c_str()))
 		{
-			Rtt_MakeDirectory(documentsDir.c_str());
+			MakePrivateDirectory(documentsDir);
 		}
 
 		if (!Rtt_IsDirectory(systemCachesDir.c_str()))
 		{
-			Rtt_MakeDirectory(systemCachesDir.c_str());
+			MakePrivateDirectory(systemCachesDir);
 		}
 
 		if (!Rtt_IsDirectory(temporaryDir.c_str()))
 		{
-			Rtt_MakeDirectory(temporaryDir.c_str());
+			MakePrivateDirectory(temporaryDir);
 		}
 
 		if (!Rtt_IsDirectory(cachesDir.c_str()))
 		{
-			Rtt_MakeDirectory(cachesDir.c_str());
+			MakePrivateDirectory(cachesDir);
 		}
 
 		setGlyphProvider(new glyph_freetype_provider(fPathToApp.c_str()));
 		fPlatform = new LinuxPlatform(fPathToApp.c_str(), documentsDir.c_str(), temporaryDir.c_str(), cachesDir.c_str(), systemCachesDir.c_str(), skinDir.c_str(), GetStartupPath(NULL));
+		static_cast<LinuxDevice&>(fPlatform->GetDevice()).SetSimulatedDevice(fSimulatedDevice);
 		fRuntime = new LinuxRuntime(*fPlatform, NULL);
 		fRuntime->SetDelegate(fRuntimeDelegate);
 
@@ -147,140 +147,51 @@ namespace Rtt
 			fRuntime->SetProperty(Runtime::kLinuxMaskSet, true);
 		}
 
-		bool fullScreen = false;
-		int width = 320;
-		int height = 480;
-
 		fProjectSettings->ResetBuildSettings();
 		fProjectSettings->ResetConfigLuaSettings();
 		fProjectSettings->LoadFromDirectory(fPathToApp.c_str());
 
-		// read config.lua
-		if (fProjectSettings->HasConfigLua())
+		if (!app->IsRunningOnSimulator())
 		{
-			if (width <= 0 || height <= 0)
+			DeviceOrientation::Type defaultOrientation = fProjectSettings->GetDefaultOrientation();
+
+			if (DeviceOrientation::IsInterfaceOrientation(defaultOrientation))
 			{
-				width = fProjectSettings->GetContentWidth();
-				height = fProjectSettings->GetContentHeight();
+				fRuntimeDelegate->fOrientation = defaultOrientation;
 			}
-		}
-		else
-		{
-			// no config.lua, set width & height to default values
+
+			SDL_SetWindowTitle(fWindow, fAppName.c_str());
+			fAppWindow = new LinuxAppWindow(fWindow, *fProjectSettings);
+			fAppWindow->Show(fConfig);
+
+			int width;
+			int height;
+			SDL_GetWindowSize(fWindow, &width, &height);
 			fRuntimeDelegate->SetWidth(width);
 			fRuntimeDelegate->SetHeight(height);
 		}
-
-		// read build.settings
-		if (fProjectSettings->HasBuildSettings())
+		else if (fSimulatedDevice)
 		{
-			int minWidth = fProjectSettings->GetMinWindowViewWidth();
-			int minHeight = fProjectSettings->GetMinWindowViewHeight();
-			const Rtt::NativeWindowMode* nativeWindowMode = fProjectSettings->GetDefaultWindowMode();
-			DeviceOrientation::Type orientation = fProjectSettings->GetDefaultOrientation();
-
-			if (*nativeWindowMode == Rtt::NativeWindowMode::kFullscreen)
-			{
-				fMode = NativeWindowMode::kFullscreen.GetStringId();
-			}
-
-			fullScreen = strcmp(fMode, NativeWindowMode::kFullscreen.GetStringId()) == 0;
-
-			if (fullScreen)
-			{
-				SDL_DisplayMode DM;
-				SDL_GetCurrentDisplayMode(0, &DM);
-				width = DM.w;
-				height = DM.h;
-			}
-			else
-			{
-				width = fProjectSettings->GetDefaultWindowViewWidth();
-				height = fProjectSettings->GetDefaultWindowViewHeight();
-			}
-
-			switch (orientation)
-			{
-			case DeviceOrientation::kSidewaysRight:
-				fRuntimeDelegate->fOrientation = DeviceOrientation::kSidewaysRight; // bottom of device is to the right
-
-				if (width > 0 && height > 0)
-				{
-					fRuntimeDelegate->SetWidth(width);
-					fRuntimeDelegate->SetHeight(height);
-				}
-				else
-				{
-					// no valid defaultViewWidth & defaultViewHeight in 'build.settings', default values of fWidth & fHeight for Portrait
-					// use swapped default settings
-					int w = fRuntimeDelegate->GetWidth();
-					int h = fRuntimeDelegate->GetHeight();
-					fRuntimeDelegate->SetWidth(480);
-					fRuntimeDelegate->SetHeight(320);
-				}
-				break;
-
-			case DeviceOrientation::kSidewaysLeft:
-				fRuntimeDelegate->fOrientation = DeviceOrientation::kSidewaysLeft; // bottom of device is to the left
-
-				if (width > 0 && height > 0)
-				{
-					fRuntimeDelegate->SetWidth(width);
-					fRuntimeDelegate->SetHeight(height);
-				}
-				else
-				{
-					// no valid defaultViewWidth & defaultViewHeight in 'build.settings', default values of fWidth & fHeight for Portrait
-					// use swapped default settings
-					int w = fRuntimeDelegate->GetWidth();
-					int h = fRuntimeDelegate->GetHeight();
-					fRuntimeDelegate->SetWidth(h);
-					fRuntimeDelegate->SetHeight(w);
-				}
-				break;
-
-			case DeviceOrientation::kUpright:
-				fRuntimeDelegate->fOrientation = DeviceOrientation::kUpright; // bottom of device is at the bottom
-
-				if (width > 0 && height > 0)
-				{
-					fRuntimeDelegate->SetWidth(width);
-					fRuntimeDelegate->SetHeight(height);
-				}
-				else
-				{
-					// no valid defaultViewWidth & defaultViewHeight in 'build.settings', default values of fWidth & fHeight for Portrait
-					// use default settings
-				}
-				break;
-
-			case DeviceOrientation::kUpsideDown:
-				fRuntimeDelegate->fOrientation = DeviceOrientation::kUpsideDown; // bottom of device is at the top
-
-				if (width > 0 && height > 0)
-				{
-					fRuntimeDelegate->SetWidth(width);
-					fRuntimeDelegate->SetHeight(height);
-				}
-				else
-				{
-					// no valid defaultViewWidth & defaultViewHeight in 'build.settings', default values of fWidth & fHeight for Portrait
-					// use default settings
-				}
-				break;
-			}
+			SetView(app->StartSimulatedDevice(*fProjectSettings, fRuntimeDelegate->fOrientation));
 		}
 
 		fPlatform->setWindow(this);
+		SetOrientation(fRuntimeDelegate->fOrientation);
 
-		// Initialize Joystick Support:
-		LinuxInputDeviceManager& deviceManager = (LinuxInputDeviceManager&)fPlatform->GetDevice().GetInputDeviceManager();
-		deviceManager.init();
+		if (fPlatform->GetDevice().HasEventSource(MPlatformDevice::kInputDeviceStatusEvent))
+		{
+			GetInputDeviceManager().Start();
+		}
 	}
 
 	// global.print()
 	int SolarAppContext::Print(lua_State* L)
 	{
+		if (!Rtt_LogIsEnabled())
+		{
+			return 0;
+		}
+
 		membuf mb;
 		int n = lua_gettop(L);  // number of arguments
 		lua_getglobal(L, "tostring");
@@ -303,9 +214,8 @@ namespace Rtt
 			lua_pop(L, 1);  // pop result 
 		}
 
-		puts(mb.c_str());
 		mb.append('\n');
-		//vv	ConsoleApp::Log(mb.c_str());
+		fwrite(mb.data(), 1, mb.size(), stdout);
 		return 0;
 	}
 
@@ -319,20 +229,13 @@ namespace Rtt
 		fSaveFolder.append(homeDir);
 		fSaveFolder.append("/Documents/Solar2D Built Apps");
 
-		vector<string> tokens;
-		splitString(tokens, appPath, "/");
-		if (tokens.size() >= 2)
+		fAppName = filesystem::path(appPath).filename().string();
+
+		// appName = exeFileName for standalone apps
+		if (fAppName == "Resources")
 		{
-			fAppName = tokens[tokens.size() - 1];
-
-			// appName = exeFileName for standalone apps
-			if (fAppName == "Resources")
-			{
-				GetStartupPath(&fAppName);
-			}
+			GetStartupPath(&fAppName);
 		}
-
-		fConfig.Load(GetConfigPath(fAppName));
 
 		// set workdir
 
@@ -347,17 +250,38 @@ namespace Rtt
 			}
 			else
 			{
-				Rtt_ASSERT_NOT_REACHED();
+				Rtt_LogException("There is no main.lua in %s\n", fPathToApp.c_str());
+				return false;
 			}
 
 		// load app
 
+		// The welcome screen and a built app have the only sandbox of their name.
+		fSandboxName = app->IsRunningOnSimulator() && app->IsProjectOpen() ? GetProjectSandboxName(fPathToApp) : fAppName;
+
+		// It holds the window of a built app.
+		if (!app->IsRunningOnSimulator())
+		{
+			fConfig.Load(GetConfigPath(fSandboxName));
+		}
+
 		Init();
 
-		if (Runtime::kSuccess != fRuntime->LoadApplication(Runtime::kLinuxLaunchOption, fRuntimeDelegate->fOrientation))
+		if (app->IsRunningOnSimulator() && fProjectSettings->HasBuildSettings())
 		{
-			delete fRuntime;
-			delete fPlatform;
+			// shell.lua downloads them before it starts main.lua
+			fRuntime->FindDownloadablePlugins("linux-sim");
+		}
+
+		U32 launchOptions = Runtime::kLinuxLaunchOption;
+
+		if (app->IsDebuggerEnabled())
+		{
+			launchOptions |= Runtime::kConnectToDebugger;
+		}
+
+		if (Runtime::kSuccess != fRuntime->LoadApplication(launchOptions, fRuntimeDelegate->fOrientation))
+		{
 			return false;
 		}
 
@@ -373,7 +297,8 @@ namespace Rtt
 			// Swap(fRuntimeDelegate->fContentWidth, fRuntimeDelegate->fContentHeight);
 		}
 
-		if (app->IsRunningOnSimulator())
+		// Its functions open projects and change the preferences of the Simulator, which only the welcome screen does.
+		if (app->IsRunningOnSimulator() && !app->IsProjectOpen())
 		{
 			fLinuxSimulatorServices = new LinuxSimulatorServices();
 			lua_State* luaStatePointer = fRuntime->VMContext().L();
@@ -386,35 +311,21 @@ namespace Rtt
 		lua_pushcfunction(L, print2console);
 		lua_setglobal(L, "print");
 
-		int w = fConfig["w"].to_int() > 0 ? fConfig["w"].to_int() : GetWidth();
-		int h = fConfig["h"].to_int() > 0 ? fConfig["h"].to_int() : GetHeight();
-
-		SDL_DisplayMode dm;
-		SDL_GetCurrentDisplayMode(0, &dm);
-		int x = fConfig["x"].to_int() > 0 ? fConfig["x"].to_int() : (dm.w - w) / 2;
-		int y = fConfig["y"].to_int() > 0 ? fConfig["y"].to_int() : (dm.h - h) / 2;
-
-		SetSize(w, h);
-		SDL_SetWindowPosition(fWindow, x, y);
-
-		string title = fConfig["title"].to_string();
-		if (title.empty())
+		// The welcome screen has the size of its content.
+		if (!fAppWindow && !fSimulatedDevice)
 		{
-			string localeName = "en_US"; // fixme
-			string langCode = localeName.substr(0, 2);
-			string countryCode = localeName.substr(3, 2);
-			const char* projectTitle = fProjectSettings->GetWindowTitleTextForLocale(langCode.c_str(), countryCode.c_str());
-			if (projectTitle)
-			{
-				title = projectTitle;
-			}
+			SetSize(GetWidth(), GetHeight());
 		}
 
-		SetTitle(title.empty() ? fAppName : title);
 		return true;
 	}
 
 	// timer callback
+	LinuxInputDeviceManager& SolarAppContext::GetInputDeviceManager() const
+	{
+		return static_cast<LinuxInputDeviceManager&>(fPlatform->GetDevice().GetInputDeviceManager());
+	}
+
 	void SolarAppContext::advance()
 	{
 		if (fBeginRunLoop)
@@ -423,17 +334,38 @@ namespace Rtt
 			fRuntime->BeginRunLoop();
 		}
 
+		{
+			RuntimeGuard guard(*fRuntime);
+			NetworkLibrary::ProcessAllRequests();
+		}
+
+		if (LinuxWebProcess* webProcess = fPlatform->GetWebProcess())
+		{
+			webProcess->SetSuspended(fRuntime->IsSuspended());
+		}
+
 		if (fRuntime->IsSuspended())
 		{
-			// render only GUI
-			Flush();
+			if (app->IsSuspendedScreenVisible())
+			{
+				// render only GUI
+				Flush();
+			}
+			else
+			{
+				fRuntime->GetDisplay().Invalidate();
+				fRuntime->Render();
+			}
 			return;
 		}
 
-		advanceCEF();
+		if (LinuxWebProcess* webProcess = fPlatform->GetWebProcess())
+		{
+			RuntimeGuard guard(*fRuntime);
+			webProcess->Update();
+		}
 
-		LinuxInputDeviceManager& deviceManager = (LinuxInputDeviceManager&)GetPlatform()->GetDevice().GetInputDeviceManager();
-		deviceManager.dispatchEvents(fRuntime);
+		GetInputDeviceManager().Update(*fRuntime);
 
 		// advance engine
 		(*fRuntime)();
@@ -446,20 +378,19 @@ namespace Rtt
 		SDL_GL_SwapWindow(fWindow);
 	}
 
-	void SolarAppContext::Pause()
+	void SolarAppContext::Pause(bool sendApplicationEvents)
 	{
 		if (!fRuntime->IsSuspended())
 		{
-			fRuntime->Suspend();
+			fRuntime->Suspend(sendApplicationEvents);
 		}
 	}
 
-	void SolarAppContext::Resume()
+	void SolarAppContext::Resume(bool sendApplicationEvents)
 	{
 		if (GetRuntime()->IsSuspended())
 		{
-			fRuntime->DispatchEvent(ResizeEvent());
-			fRuntime->Resume();
+			fRuntime->Resume(sendApplicationEvents);
 		}
 	}
 
@@ -491,16 +422,126 @@ namespace Rtt
 		fRuntimeDelegate->SetHeight(val);
 	}
 
+	void SolarAppContext::SetOrientation(DeviceOrientation::Type orientation)
+	{
+		fRuntimeDelegate->fOrientation = orientation;
+		static_cast<LinuxDevice&>(fPlatform->GetDevice()).SetOrientation(orientation);
+	}
+
 	void SolarAppContext::SetSize(int w, int h)
 	{
-		SetWidth(w);
-		SetHeight(h);
-		SDL_SetWindowSize(fWindow, w, h + app->GetMenuHeight());
+		SetView({ { w, h }, { 0, 0, w, h } });
 		RestartRenderer();
 
-		fRuntime->DispatchEvent(ResizeEvent());
-
 		// todo: refresh native elements
+	}
+
+	void SolarAppContext::SetView(const DeviceView& view)
+	{
+		fView = view;
+		SetWidth(view.screen.w);
+		SetHeight(view.screen.h);
+		SDL_SetWindowSize(fWindow, view.size.x, view.size.y + app->GetMenuHeight());
+	}
+
+	SDL_Rect SolarAppContext::GetScreenArea() const
+	{
+		return { fView.screen.x, fView.screen.y, GetWidth(), GetHeight() };
+	}
+
+	bool SolarAppContext::HasDeviceFrame() const
+	{
+		return fView.size.x != fView.screen.w || fView.size.y != fView.screen.h;
+	}
+
+	void SolarAppContext::Rotate(DeviceOrientation::Type orientation, const DeviceView& view)
+	{
+		const DeviceOrientation::Type previousOrientation = GetOrientation();
+		const bool isSupported = fProjectSettings->IsSupported(orientation);
+		const float previousScale = GetZoomScale();
+
+		SetOrientation(orientation);
+		SetView(view);
+		fRuntime->GetDisplay().WindowDidRotate(orientation, isSupported);
+		fRuntime->GetDisplay().Invalidate();
+
+		// The listeners of the events can already make native objects for the new scale.
+		app->ScaleNativeObjects(GetZoomScale() / previousScale);
+		fRuntime->DispatchEvent(OrientationEvent(orientation, previousOrientation));
+
+		if (isSupported)
+		{
+			fRuntime->DispatchEvent(ResizeEvent());
+		}
+	}
+
+	float SolarAppContext::GetZoomScale() const
+	{
+		if (!fSimulatedDevice || fSimulatedDevice->screenWidth <= 0)
+		{
+			return 1;
+		}
+
+		return (DeviceOrientation::IsSideways(GetOrientation()) ? GetHeight() : GetWidth()) / fSimulatedDevice->screenWidth;
+	}
+
+	void SolarAppContext::ConvertToDevicePoint(int& x, int& y) const
+	{
+		if (!fSimulatedDevice)
+		{
+			return;
+		}
+
+		const int screenX = x - fView.screen.x;
+		const int screenY = y - fView.screen.y;
+
+		// They differ while the device is turned to an orientation that the project does not support.
+		switch (fRuntime->GetDisplay().GetRelativeOrientation())
+		{
+		case DeviceOrientation::kSidewaysRight:
+			x = screenY;
+			y = GetWidth() - screenX;
+			break;
+
+		case DeviceOrientation::kSidewaysLeft:
+			x = GetHeight() - screenY;
+			y = screenX;
+			break;
+
+		case DeviceOrientation::kUpsideDown:
+			x = GetWidth() - screenX;
+			y = GetHeight() - screenY;
+			break;
+
+		default:
+			x = screenX;
+			y = screenY;
+			break;
+		}
+
+		x = (int)(x / GetZoomScale());
+		y = (int)(y / GetZoomScale());
+	}
+
+	void SolarAppContext::UpdateSurfaceSize()
+	{
+		if (!fAppWindow || fAppWindow->GetMode() == NativeWindowMode::kMinimized)
+		{
+			return;
+		}
+
+		int width;
+		int height;
+		SDL_GetWindowSize(fWindow, &width, &height);
+
+		// The renderer needs a surface of at least one pixel.
+		SetWidth(Max(width, 1));
+		SetHeight(Max(height, 1));
+
+		if (fRuntime->GetDisplay().HasWindowSizeChanged())
+		{
+			RestartRenderer();
+		}
 	}
 
 	string SolarAppContext::GetTitle() const
@@ -508,12 +549,9 @@ namespace Rtt
 		return SDL_GetWindowTitle(fWindow);
 	}
 
-	void SolarAppContext::SetTitle(const string& xtitle)
+	void SolarAppContext::SetTitle(const string& title)
 	{
-		string title = xtitle == HOMESCREEN_ID ? "Solar2D Simulator" : xtitle;
 		SDL_SetWindowTitle(fWindow, title.c_str());
-		SDL_ShowWindow(fWindow);
-		fConfig["title"] = title;
 	}
 
 } // namespace Rtt

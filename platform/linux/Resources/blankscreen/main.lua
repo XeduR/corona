@@ -1,0 +1,1 @@
+-- Runs while no project is open and there is no welcome screen.

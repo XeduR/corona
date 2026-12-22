@@ -7,10 +7,13 @@
 //
 //////////////////////////////////////////////////////////////////////////////
 
+#pragma once
+
 #include "Rtt_MPlatformDevice.h"
 #include "Rtt_DeviceOrientation.h"
 #include "Input/Rtt_PlatformInputDeviceManager.h"
 #include "Rtt_LinuxInputDeviceManager.h"
+#include "Rtt_PlatformSimulator.h"
 
 namespace Rtt
 {
@@ -46,12 +49,19 @@ namespace Rtt
 		virtual const char *GetPlatform() const override;
 		virtual const char *GetManufacturer() const override;
 
+		/// Sets the device the Simulator shows, or NULL to report the machine itself. The caller keeps the object.
+		void SetSimulatedDevice(const PlatformSimulator::Config *device) { fSimulatedDevice = device; }
+		const PlatformSimulator::Config *GetSimulatedDevice() const { return fSimulatedDevice; }
+
 	private:
 		Rtt_Allocator &fAllocator;
 		DeviceNotificationTracker fTracker;
 		DeviceOrientation::Type fOrientation;
 		LinuxInputDeviceManager fInputDeviceManager;
-		mutable std::string fName;
-		mutable std::string fArchitecture;
+		const PlatformSimulator::Config *fSimulatedDevice;
+		mutable std::string fDeviceIdentifier;
+		mutable std::string fManufacturer;
+		mutable std::string fModel;
+		mutable std::string fPlatformVersion;
 	};
 }; // namespace Rtt

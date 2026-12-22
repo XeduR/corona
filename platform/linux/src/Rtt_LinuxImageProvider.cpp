@@ -45,11 +45,11 @@ namespace Rtt
 		switch (source)
 		{
 			case PlatformImageProvider::kPhotoLibrary:
-				Rtt_LogException("Can't open the photo library as is not supported on this platform.\n");
+				Rtt_LogException("Photo library is not supported on this platform.\n");
 				break;
 
 			case PlatformImageProvider::kCamera:
-				Rtt_LogException("Can't open the Camera is not supported on this platform.\n");
+				Rtt_LogException("Camera is not supported on this platform.\n");
 				break;
 		}
 

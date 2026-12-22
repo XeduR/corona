@@ -65,7 +65,7 @@ namespace ImGui
 
         // set current browsing directory
         bool SetPwd(const std::filesystem::path &pwd =
-                                    std::filesystem::current_path());
+                                    CurrentPathOrRoot());
 
         // get current browsing directory
         const std::filesystem::path &GetPwd() const noexcept;
@@ -116,6 +116,9 @@ namespace ImGui
             std::string           showName;
             std::filesystem::path extension;
         };
+
+        // the working directory may have been deleted
+        static std::filesystem::path CurrentPathOrRoot();
 
         static std::string ToLower(const std::string &s);
 
@@ -172,6 +175,13 @@ namespace ImGui
     };
 } // namespace ImGui
 
+inline std::filesystem::path ImGui::FileBrowser::CurrentPathOrRoot()
+{
+    std::error_code error;
+    std::filesystem::path path = std::filesystem::current_path(error);
+    return error ? std::filesystem::path("/") : path;
+}
+
 inline ImGui::FileBrowser::FileBrowser(ImGuiFileBrowserFlags flags)
     : width_(700), height_(450), flags_(flags),
       openFlag_(false), closeFlag_(false), isOpened_(false), ok_(false),
@@ -186,7 +196,7 @@ inline ImGui::FileBrowser::FileBrowser(ImGuiFileBrowserFlags flags)
     inputNameBuf_->front() = '\0';
     inputNameBuf_->back() = '\0';
     SetTitle("file browser");
-    SetPwd(std::filesystem::current_path());
+    SetPwd(CurrentPathOrRoot());
 
     typeFilters_.clear();
     typeFilterIndex_ = 0;
@@ -668,7 +678,7 @@ inline bool ImGui::FileBrowser::SetPwd(const std::filesystem::path &pwd)
         statusStr_ = "last error: unknown";
     }
 
-    SetPwdUncatched(std::filesystem::current_path());
+    SetPwdUncatched(CurrentPathOrRoot());
     return false;
 }
 
@@ -718,9 +728,7 @@ inline void ImGui::FileBrowser::SetTypeFilters(
 {
     typeFilters_.clear();
 
-    // remove duplicate filter names due to case unsensitivity on windows
-
-#ifdef _WIN32
+    // the case of extensions does not matter, so filters may be duplicates
 
     std::vector<std::string> typeFilters;
     for(auto &rawFilter : _typeFilters)
@@ -733,37 +741,28 @@ inline void ImGui::FileBrowser::SetTypeFilters(
         }
     }
 
-#else
-
-    auto &typeFilters = _typeFilters;
-
-#endif
-
     // insert auto-generated filter
 
-    if(typeFilters.size() > 1)
+    std::string allFiltersName = std::string();
+    size_t numExtensions = 0;
+    for(const std::string &typeFilter : typeFilters)
     {
-        hasAllFilter_  = true;
-        std::string allFiltersName = std::string();
-        for(size_t i = 0; i < typeFilters.size(); ++i)
+        if(typeFilter == std::string_view(".*"))
         {
-            if(typeFilters[i] == std::string_view(".*"))
-            {
-                hasAllFilter_ = false;
-                break;
-            }
-
-            if(i > 0)
-            {
-                allFiltersName += ",";
-            }
-            allFiltersName += typeFilters[i];
+            continue;
         }
 
-        if(hasAllFilter_)
+        if(numExtensions++ > 0)
         {
-            typeFilters_.push_back(std::move(allFiltersName));
+            allFiltersName += ",";
         }
+        allFiltersName += typeFilter;
+    }
+
+    hasAllFilter_ = numExtensions > 1;
+    if(hasAllFilter_)
+    {
+        typeFilters_.push_back(std::move(allFiltersName));
     }
 
     std::copy(
@@ -855,11 +854,7 @@ inline void ImGui::FileBrowser::SetPwdUncatched(const std::filesystem::path &pwd
 inline bool ImGui::FileBrowser::IsExtensionMatched(
     const std::filesystem::path &_extension) const
 {
-#ifdef _WIN32
     std::filesystem::path extension = ToLower(_extension.string());
-#else
-    auto &extension = _extension;
-#endif
 
     // no type filters
     if(typeFilters_.empty())

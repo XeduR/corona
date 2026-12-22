@@ -25,7 +25,7 @@ namespace Rtt
 		:	Super(),
 		  fName(&allocator, ""),
 		  fSize(size),
-		  fIsBold(false)
+		  fIsBold(fontType == PlatformFont::kSystemFontBold)
 	{
 	}
 

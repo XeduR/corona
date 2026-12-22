@@ -9,11 +9,13 @@
 
 #pragma once
 
+#include <string>
 #include "Rtt_LinuxDevice.h"
 #include "Rtt_MPlatform.h"
 #include "Rtt_LinuxCrypto.h"
 #include "Core/Rtt_String.h"
 #include "Rtt_PlatformTimer.h"
+#include "Rtt_LinuxLetterCase.h"
 #include "Rtt_PlatformSimulator.h"
 
 #undef CreateFont
@@ -26,11 +28,13 @@ namespace Rtt
 	class LinuxVideoPlayer;
 	class LinuxVideoProvider;
 	class LinuxWebPopup;
+	class LinuxWebProcess;
 	class PlatformBitmap;
 	class PlatformSurface;
 	class PlatformTimer;
 	class RenderingStream;
 	class LinuxScreenSurface;
+	class LinuxSoundMixer;
 
 	class LinuxTimer : public PlatformTimer
 	{
@@ -73,17 +77,27 @@ namespace Rtt
 		virtual void GetPreference(Category category, Rtt::String *value) const;
 		virtual void SetActivityIndicator(bool visible) const;
 		virtual PlatformWebPopup *GetWebPopup() const;
+
+		/// The program that runs the browser of the web views, or NULL while the project has none
+		LinuxWebProcess *GetWebProcess() const { return fWebProcess; }
 		virtual bool CanShowPopup(const char *name) const;
 		virtual bool ShowPopup(lua_State *L, const char *name, int optionsIndex) const;
 		virtual bool HidePopup(const char *name) const;
 		virtual PlatformDisplayObject *CreateNativeTextBox(const Rect &bounds) const;
 		virtual PlatformDisplayObject *CreateNativeTextField(const Rect &bounds) const;
-		virtual void SetKeyboardFocus(PlatformDisplayObject *textObject) const;
+		virtual void SetKeyboardFocus(PlatformDisplayObject *object) const;
 		virtual PlatformDisplayObject *CreateNativeMapView(const Rect &bounds) const;
 		virtual PlatformDisplayObject *CreateNativeWebView(const Rect &bounds) const;
 		virtual PlatformDisplayObject *CreateNativeVideo(const Rect &bounds) const;
 		PlatformDisplayObject *GetNativeDisplayObjectById(const int objectId) const;
 		virtual Rtt_Real GetStandardFontSize() const;
+
+		/// The size of the project's area in the window compared with the screen of the simulated device. 1 in a built app.
+		float GetSimulatorZoomScale() const;
+
+		/// The font size of the Windows desktop in pixels
+		static constexpr float kDesktopFontSize = 12;
+
 		virtual S32 GetFontNames(lua_State *L, int index) const;
 		virtual PlatformFont *CreateFont(PlatformFont::SystemFont fontType, Rtt_Real size) const override;
 		// Returns NULL if fontName is NULL;
@@ -96,6 +110,10 @@ namespace Rtt
 		virtual void RaiseError(MPlatform::Error e, const char *reason) const;
 		virtual void PathForFile(const char *filename, MPlatform::Directory baseDir, U32 flags, String &result) const;
 		virtual void SetProjectResourceDirectory(const char *filename);
+
+		/// Returns the path of a web page in a folder of the project, or the name itself when there is no such file.
+		/// The name may end with a query or an anchor for the page, which stays behind the path.
+		std::string GetPagePath(const std::string &name, MPlatform::Directory baseDir) const;
 		virtual void SetSkinResourceDirectory(const char *filename);
 		virtual bool FileExists(const char *filename) const;
 		virtual int SetSync(lua_State *L) const;
@@ -166,12 +184,15 @@ namespace Rtt
 		virtual bool SupportsNetworkStatus() const;
 		const char *getInstallDir() const { return fInstallDir.GetString(); }
 		void setWindow(void *ctx);
-		bool fShowRuntimeErrors;
+
+	private:
+		LinuxWebProcess &UseWebProcess() const;
+		LinuxSoundMixer &GetSoundMixer(const ResourceHandle<lua_State> &handle) const;
 
 	protected:
 		Rtt_Allocator *fAllocator;
+		mutable LinuxSoundMixer *fSoundMixer;
 		mutable LinuxAudioPlayer *fAudioPlayer;
-		mutable bool isMouseCursorVisible;
 
 	private:
 		LinuxDevice fDevice;
@@ -179,7 +200,10 @@ namespace Rtt
 		mutable LinuxImageProvider *fImageProvider;
 		mutable LinuxVideoProvider *fVideoProvider;
 		mutable LinuxWebPopup *fWebPopup;
+		mutable LinuxWebProcess *fWebProcess;
 		String fResourceDir;
+		String fProjectResourceDir;
+		mutable LinuxLetterCase fLetterCase;
 		String fDocumentsDir;
 		String fTemporaryDir;
 		String fCachesDir;
@@ -196,6 +220,7 @@ namespace Rtt
 		virtual PlatformBitmap *CreateBitmapMask(const char str[], const PlatformFont &font, Real w, Real h, const char alignment[], Real &baselineOffset) const override;
 		virtual FontMetricsMap GetFontMetrics(const PlatformFont &font) const override;
 		virtual void GetSafeAreaInsetsPixels(Rtt_Real &top, Rtt_Real &left, Rtt_Real &bottom, Rtt_Real &right) const override;
+		virtual int GetReservedRegionsPixels(ReservedRegion *outRegions, int maxCount) const override;
 		virtual Preference::ReadValueResult GetPreference(const char *categoryName, const char *keyName) const override;
 		virtual OperationResult SetPreferences(const char *categoryName, const PreferenceCollection &collection) const override;
 		virtual OperationResult DeletePreferences(const char *categoryName, const char **keyNameArray, U32 keyNameCount) const override;

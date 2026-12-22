@@ -3109,6 +3109,7 @@ ImFont::ImFont()
     FallbackChar = (ImWchar)-1;
     EllipsisChar = (ImWchar)-1;
     DotChar = (ImWchar)-1;
+    MissingChars = NULL;
     FallbackGlyph = NULL;
     ContainerAtlas = NULL;
     ConfigData = NULL;
@@ -3311,11 +3312,13 @@ void ImFont::AddRemapChar(ImWchar dst, ImWchar src, bool overwrite_dst)
 
 const ImFontGlyph* ImFont::FindGlyph(ImWchar c) const
 {
-    if (c >= (size_t)IndexLookup.Size)
-        return FallbackGlyph;
-    const ImWchar i = IndexLookup.Data[c];
+    const ImWchar i = c < (size_t)IndexLookup.Size ? IndexLookup.Data[c] : (ImWchar)-1;
     if (i == (ImWchar)-1)
+    {
+        if (MissingChars)
+            MissingChars->push_back(c);
         return FallbackGlyph;
+    }
     return &Glyphs.Data[i];
 }
 

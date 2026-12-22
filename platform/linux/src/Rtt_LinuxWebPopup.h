@@ -7,63 +7,55 @@
 //
 //////////////////////////////////////////////////////////////////////////////
 
-#include "Corona/CoronaLua.h"
-#include "Rtt_PlatformWebPopup.h"
-#include "Rtt_MPlatform.h"
-
 #ifndef _Rtt_LinuxWebPopup_H__
 #define _Rtt_LinuxWebPopup_H__
 
+#include "Corona/CoronaLua.h"
+#include "Rtt_PlatformWebPopup.h"
+#include "Rtt_MPlatform.h"
+#include <string>
+
 namespace Rtt
 {
+	class LinuxWebProcess;
+
 	class LinuxWebPopup : public PlatformWebPopup
 	{
 		Rtt_CLASS_NO_COPIES(LinuxWebPopup)
 
 	public:
 		typedef PlatformWebPopup Super;
-		LinuxWebPopup(); //Interop::RuntimeEnvironment& environment);
+
+		LinuxWebPopup(LinuxWebProcess& process);
 		virtual ~LinuxWebPopup();
 
-		virtual void Show(const MPlatform &platform, const char *url) override;
+		virtual void Show(const MPlatform& platform, const char* url) override;
 		virtual bool Close() override;
 		virtual void Reset() override;
-		virtual void SetPostParams(const MKeyValueIterable &params) override;
-		virtual int ValueForKey(lua_State *L, const char key[]) const override;
-		virtual bool SetValueForKey(lua_State *L, const char key[], int valueIndex) override;
-		static void onWebPopupNavigatingEvent();
-		static void onWebPopupNavigatedEvent();
-		static void onWebPopupLoadedEvent();
-		static void onWebPopupErrorEvent();
-
-		struct eventArg
-		{
-			eventArg(LinuxWebPopup *thiz) : fThiz(thiz) {};
-			LinuxWebPopup *fThiz;
-		};
+		virtual void SetPostParams(const MKeyValueIterable& params) override;
+		virtual int ValueForKey(lua_State* L, const char key[]) const override;
+		virtual bool SetValueForKey(lua_State* L, const char key[], int valueIndex) override;
 
 	private:
-		/// <summary>
-		///  <para>Stores the Corona sandboxed base directory type when loading a local HTML file.</para>
-		///  <para>The URL given to this popup is expected to be a relative path to file in this case.</para>
-		///  <para>Set to "kUnknownDir" if not assigned when showing a popup.</para>
-		/// </summary>
+		class Page;
+
+		/// The bounds on the project's screen, in pixels of the window
+		Rect GetPixelBounds();
+		void OnNavigating(const std::string& url);
+		void OnNavigationFailed(const std::string& url, const std::string& message, int code);
+
+		LinuxWebProcess& fProcess;
+		Page* fPage;
+
+		/// The project's folder of the page. Set to "kUnknownDir" unless "baseUrl" is one.
 		MPlatform::Directory fBaseDirectory;
 
-		/// <summary>
-		///  <para>Set to a base directory path loading local HTML files or a URL domain.</para>
-		///  <para>
-		///   If this is not an empty string, then the URL to be loaded is expected to be a relative path
-		///   and will be appended to this base path.
-		///  </para>
-		/// </summary>
-		std::string fBaseUrl;
+		/// The first part of the URL, or an empty string
+		std::string fBaseURL;
 
-		/// <summary>Set true if the popup's control needs to be resized during Corona's next render pass.</summary>
-		bool fWasResizeRequested;
-
-		void* fWebBrowserPointer;
-//		wxEvtHandler fEvent;
+		/// While the listener runs, its resource is in use and the popup cannot be closed.
+		bool fIsInListener;
+		bool fIsCloseRequested;
 	};
 }; // namespace Rtt
 

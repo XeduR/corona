@@ -17,18 +17,20 @@
 #include "Rtt_LinuxAudioPlayer.h"
 #include "Rtt_LinuxAudioRecorder.h"
 #include "Rtt_LinuxBitmap.h"
-//#include "Rtt_LinuxEventSound.h"
+#include "Rtt_LinuxEventSound.h"
 //#include "Rtt_LinuxFBConnect.h"
 #include "Rtt_LinuxFont.h"
 #include "Rtt_LinuxImageProvider.h"
 //#include "Rtt_LinuxMapViewObject.h"
 #include "Rtt_LinuxScreenSurface.h"
+#include "Rtt_LinuxSoundMixer.h"
 //#include "Rtt_LinuxStoreProvider.h"
 #include "Rtt_LinuxTextBoxObject.h"
 #include "Rtt_LinuxVideoObject.h"
 #include "Rtt_LinuxVideoPlayer.h"
 #include "Rtt_LinuxVideoProvider.h"
 #include "Rtt_LinuxWebPopup.h"
+#include "Rtt_LinuxWebProcess.h"
 #include "Rtt_LinuxWebView.h"
 #include "Rtt_LinuxContainer.h"
 #include "Rtt_LinuxUtils.h"
@@ -36,6 +38,19 @@
 #include "Rtt_PreferenceCollection.h"
 #include "Rtt_Freetype.h"
 #include <pwd.h>
+#include <algorithm>
+#include <errno.h>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iomanip>
+#include <iterator>
+#include <limits.h>
+#include <sstream>
+#include <stdlib.h>
+#include <string.h>
+#include <system_error>
+#include <unistd.h>
 
 using namespace std;
 
@@ -45,12 +60,15 @@ namespace Rtt
 		const char* cachesDir, const char* systemCachesDir, const char* skinDir, const char* installDir)
 		: fAllocator(Rtt_AllocatorCreate()),
 		fDevice(*fAllocator),
+		fSoundMixer(NULL),
 		fAudioPlayer(NULL),
 		fVideoPlayer(NULL),
 		fImageProvider(NULL),
 		fVideoProvider(NULL),
 		fWebPopup(NULL),
+		fWebProcess(NULL),
 		fResourceDir(fAllocator),
+		fProjectResourceDir(fAllocator),
 		fDocumentsDir(fAllocator),
 		fTemporaryDir(fAllocator),
 		fCachesDir(fAllocator),
@@ -62,14 +80,17 @@ namespace Rtt
 		fScreenSurface(NULL)
 	{
 		fResourceDir.Set(resourceDir);
+		fProjectResourceDir.Set(resourceDir);
 		fDocumentsDir.Set(documentsDir);
 		fTemporaryDir.Set(temporaryDir);
 		fCachesDir.Set(cachesDir);
 		fSystemCachesDir.Set(systemCachesDir);
 		fSkinDir.Set(skinDir);
 		fInstallDir.Set(installDir);
-		fStatusBarMode = MPlatform::StatusBarMode::kDefaultStatusBar;
-		isMouseCursorVisible = true;
+		fStatusBarMode = MPlatform::StatusBarMode::kTranslucentStatusBar;
+
+		// The project that ran before in the Simulator may have left it off.
+		SetIdleTimer(true);
 	}
 
 	LinuxPlatform::~LinuxPlatform()
@@ -77,8 +98,10 @@ namespace Rtt
 		Rtt_DELETE(fFBConnect);
 		Rtt_DELETE(fStoreProvider);
 		Rtt_DELETE(fWebPopup);
+		Rtt_DELETE(fWebProcess);
 		Rtt_DELETE(fVideoPlayer);
 		Rtt_DELETE(fAudioPlayer);
+		Rtt_DELETE(fSoundMixer);
 		Rtt_DELETE(fImageProvider);
 		Rtt_DELETE(fVideoProvider);
 
@@ -105,7 +128,7 @@ namespace Rtt
 
 	int LinuxPlatform::CanOpenURL(const char* url) const
 	{
-		return true;
+		return ::CanOpenURL(url);
 	}
 
 	bool LinuxPlatform::OpenURL(const char* url) const
@@ -115,8 +138,12 @@ namespace Rtt
 
 	PlatformVideoPlayer* LinuxPlatform::GetVideoPlayer(const Rtt::ResourceHandle<lua_State>& handle) const
 	{
-		Rtt_ASSERT(0 && "todo");
-		return NULL;
+		if (!fVideoPlayer)
+		{
+			fVideoPlayer = Rtt_NEW(&GetAllocator(), LinuxVideoPlayer(handle));
+		}
+
+		return fVideoPlayer;
 	}
 
 	PlatformImageProvider* LinuxPlatform::GetImageProvider(const Rtt::ResourceHandle<lua_State>& handle) const
@@ -133,10 +160,7 @@ namespace Rtt
 	{
 		if (!fVideoProvider)
 		{
-			int w, h;
-			fScreenSurface->getWindowSize(&w, &h);
-
-			fVideoProvider = Rtt_NEW(fAllocator, LinuxVideoProvider(handle, w, h));
+			fVideoProvider = Rtt_NEW(fAllocator, LinuxVideoProvider(handle));
 		}
 
 		return fVideoProvider;
@@ -149,23 +173,30 @@ namespace Rtt
 
 	void LinuxPlatform::SetIdleTimer(bool enabled) const
 	{
+		if (enabled)
+		{
+			SDL_EnableScreenSaver();
+		}
+		else
+		{
+			SDL_DisableScreenSaver();
+		}
 	}
 
 	bool LinuxPlatform::GetIdleTimer() const
 	{
-		return true;
+		return SDL_IsScreenSaverEnabled();
 	}
 
 	NativeAlertRef LinuxPlatform::ShowNativeAlert(const char* title, const char* msg, const char** buttonLabels, U32 numButtons, LuaResource* resource) const
 	{
-		app->ShowNativeAlert(title, msg, buttonLabels, numButtons, resource);
-		return  (NativeAlertRef)0x1234;
+		return app->ShowNativeAlert(title, msg, buttonLabels, numButtons, resource);
 	}
 
 	void LinuxPlatform::CancelNativeAlert(NativeAlertRef alert, S32 index) const
 	{
-		// modal msgbox
-		Rtt_ASSERT_MSG(0, "Code should NOT be reached");
+		// Lua counts the buttons from one.
+		app->CancelNativeAlert(alert, index - 1);
 	}
 
 	Rtt_Allocator& LinuxPlatform::GetAllocator() const
@@ -237,6 +268,9 @@ namespace Rtt
 		// Initialize result to an empty string in case the file was not found.
 		result.Set(NULL);
 
+		// Where the file is expected first
+		string expectedPath;
+
 		// Fetch the path for the given file.
 		if (filename && strstr(filename, "://"))
 		{
@@ -250,43 +284,36 @@ namespace Rtt
 			switch (baseDir)
 			{
 			case MPlatform::kResourceDir:
-			{
-				PathForFile(filename, fResourceDir.GetString(), result);
-				String result1;
-				String result2;
-
-				if (filename != NULL && FileExists(result.GetString()) == false)
-				{
-					result1.Set(result);
-					// look for Resources dir
-					String resDir;
-					resDir.Append(fInstallDir);
-					resDir.Append("/Resources");
-					PathForFile(filename, resDir.GetString(), result);
-					result2.Set(result);
-				}
-
-				if (filename != NULL && FileExists(result.GetString()) == false)
-				{
-					PathForFile(filename, GetPluginsPath().c_str(), result);
-					Rtt_WARN_SIM(!filename || FileExists(result.GetString()), ("WARNING: Cannot create path for resource file '%s (%s || %s || %s)'. File does not exist.\n\n", filename, result1.GetString(), result2.GetString(), result.GetString()));
-				}
-				break;
-			}
-
 			case MPlatform::kSystemResourceDir:
 			{
 				PathForFile(filename, fResourceDir.GetString(), result);
 
-				if (filename != NULL && FileExists(result.GetString()) == false)
+				// Without a file name, the caller wants the directory.
+				if (Rtt_StringIsEmpty(filename))
 				{
-					// look for Resources dir
-					String resDir;
-					resDir.Append(fInstallDir);
-					resDir.Append("/Resources");
-					PathForFile(filename, resDir.GetString(), result);
-					Rtt_WARN_SIM(!filename || FileExists(result.GetString()), ("WARNING: Cannot create path for resource file '%s (%s)'. File does not exist.\n\n", filename, result.GetString()));
+					break;
 				}
+
+				flags |= MPlatform::kTestFileExists;
+
+				if (!FileExists(result.GetString()))
+				{
+					expectedPath = result.GetString();
+					string resourcesDir(fInstallDir.GetString());
+					resourcesDir += "/Resources";
+					PathForFile(filename, resourcesDir.c_str(), result);
+
+					if (!FileExists(result.GetString()))
+					{
+						PathForFile(filename, MPlatform::kPluginsDir, MPlatform::kDefaultPathFlags, result);
+					}
+				}
+				break;
+			}
+
+			case MPlatform::kProjectResourceDir:
+			{
+				PathForFile(filename, fProjectResourceDir.GetString(), result);
 				break;
 			}
 
@@ -329,6 +356,12 @@ namespace Rtt
 				break;
 			}
 
+			case MPlatform::kUserSkinsDir:
+			{
+				PathForFile(filename, GetUserSkinsPath().c_str(), result);
+				break;
+			}
+
 			case MPlatform::kDocumentsDir:
 			default:
 				PathForFile(filename, fDocumentsDir.GetString(), result);
@@ -342,14 +375,45 @@ namespace Rtt
 		{
 			if (FileExists(result.GetString()) == false)
 			{
+				if (expectedPath.empty() && !result.IsEmpty())
+				{
+					expectedPath = result.GetString();
+				}
+
+				const string otherPath = expectedPath.empty() ? expectedPath : fLetterCase.FindFile(expectedPath);
+
+				if (!otherPath.empty())
+				{
+					Rtt_LogException("WARNING: case of filename '%s' differs on disk, where it is '%s'\n", expectedPath.c_str(), otherPath.c_str());
+				}
+
 				result.Set(NULL);
 			}
 		}
 	}
 
+	string LinuxPlatform::GetPagePath(const string& name, MPlatform::Directory baseDir) const
+	{
+		String path(fAllocator);
+		const size_t suffix = name.find_first_of("?#");
+
+		if (suffix != string::npos)
+		{
+			PathForFile(name.substr(0, suffix).c_str(), baseDir, MPlatform::kTestFileExists, path);
+
+			if (!path.IsEmpty())
+			{
+				return path.GetString() + name.substr(suffix);
+			}
+		}
+
+		PathForFile(name.c_str(), baseDir, MPlatform::kDefaultPathFlags, path);
+		return path.IsEmpty() ? name : path.GetString();
+	}
+
 	void LinuxPlatform::SetProjectResourceDirectory(const char* filename)
 	{
-		fResourceDir.Set(filename);
+		fProjectResourceDir.Set(filename);
 	}
 
 	void LinuxPlatform::SetSkinResourceDirectory(const char* filename)
@@ -361,7 +425,7 @@ namespace Rtt
 	{
 		result.Set(NULL);
 
-		if (filename)
+		if (!Rtt_StringIsEmpty(filename))
 		{
 			// Append absolute path to the given directory.
 			result.Append(baseDir);
@@ -391,28 +455,43 @@ namespace Rtt
 
 	PlatformEventSound* LinuxPlatform::CreateEventSound(const ResourceHandle<lua_State>& handle, const char* filePath) const
 	{
-		// LinuxEventSound *p = Rtt_NEW(fAllocator, LinuxEventSound(handle, *fAllocator));
-		// p->Load(filePath);
-		return NULL;
+		LinuxEventSound* sound = Rtt_NEW(fAllocator, LinuxEventSound(handle, GetSoundMixer(handle)));
+		sound->Load(filePath);
+		return sound;
 	}
 
 	void LinuxPlatform::ReleaseEventSound(PlatformEventSound* soundID) const
 	{
-		Rtt_DELETE(soundID);
+		// Lua collects the sound of media.playEventSound( fileName ) while it plays.
+		if (soundID)
+		{
+			soundID->ReleaseOnComplete();
+		}
 	}
 
 	void LinuxPlatform::PlayEventSound(PlatformEventSound* soundID) const
 	{
-		//soundID->Play();
+		soundID->Play();
 	}
 
 	PlatformAudioPlayer* LinuxPlatform::GetAudioPlayer(const ResourceHandle<lua_State>& handle) const
 	{
-		//if (!fAudioPlayer)
-		//{
-		//fAudioPlayer = Rtt_NEW(fAllocator, LinuxAudioPlayer(handle, *fAllocator));
-		//}
-		return NULL; //fAudioPlayer;
+		if (!fAudioPlayer)
+		{
+			fAudioPlayer = Rtt_NEW(fAllocator, LinuxAudioPlayer(handle, GetSoundMixer(handle)));
+		}
+
+		return fAudioPlayer;
+	}
+
+	LinuxSoundMixer& LinuxPlatform::GetSoundMixer(const ResourceHandle<lua_State>& handle) const
+	{
+		if (!fSoundMixer)
+		{
+			fSoundMixer = Rtt_NEW(fAllocator, LinuxSoundMixer(*LuaContext::GetRuntime(handle.Dereference())));
+		}
+
+		return *fSoundMixer;
 	}
 
 	PlatformAudioRecorder* LinuxPlatform::CreateAudioRecorder(const Rtt::ResourceHandle<lua_State>& handle, const char* filePath) const
@@ -432,9 +511,74 @@ namespace Rtt
 		Rtt_TRACE(("MPlatformFactory error(%d): %s\n", e, kNull));
 	}
 
+	// The formats Windows accepts in media.save().
+	static bool IsImageFile(const char* filePath)
+	{
+		static const string kSignatures[] = { "\x89PNG", "\xFF\xD8\xFF", "GIF8", "BM", string("II*\0", 4), string("MM\0*", 4) };
+
+		char start[4] = {};
+		ifstream file(filePath, ios::binary);
+		file.read(start, sizeof(start));
+
+		const string found(start, (size_t)file.gcount());
+
+		for (const string& signature : kSignatures)
+		{
+			if (found.compare(0, signature.length(), signature) == 0)
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	// Calls save( path ) with "Picture 1", "Picture 2" and so on, until it succeeds or fails for another reason than a taken name.
+	static bool SaveToPhotoLibrary(const string& extension, const function<bool(const filesystem::path&, error_code&)>& save)
+	{
+		static const int kMaxPictures = 10000;
+
+#ifdef Rtt_AUTHORING_SIMULATOR
+		const string appName = "Solar2D Simulator";
+#else
+		const string appName = app->GetAppName();
+#endif
+
+		const filesystem::path folder = filesystem::path(GetPicturesPath()) / appName;
+		error_code error;
+		filesystem::create_directories(folder, error);
+
+		for (int index = 1; !error && index <= kMaxPictures; ++index)
+		{
+			const filesystem::path target = folder / ("Picture " + to_string(index) + extension);
+
+			if (save(target, error))
+			{
+				return true;
+			}
+
+			if (error == errc::file_exists)
+			{
+				error.clear();
+			}
+		}
+
+		Rtt_LogException("WARNING: The picture could not be saved to '%s'. %s\n", folder.c_str(), error.message().c_str());
+		return false;
+	}
+
 	bool LinuxPlatform::SaveImageToPhotoLibrary(const char* filePath) const
 	{
-		return false;
+		if (!IsImageFile(filePath))
+		{
+			Rtt_LogException("WARNING: media.save() cannot save '%s', because it is not an image.\n", filePath);
+			return false;
+		}
+
+		return SaveToPhotoLibrary(filesystem::path(filePath).extension().string(), [filePath](const filesystem::path& target, error_code& error)
+		{
+			return filesystem::copy_file(filePath, target, error);
+		});
 	}
 
 	bool LinuxPlatform::SaveBitmap(PlatformBitmap* bitmap, const char* filePath, float jpegQuality) const
@@ -444,32 +588,26 @@ namespace Rtt
 
 	bool LinuxPlatform::AddBitmapToPhotoLibrary(PlatformBitmap* bitmap) const
 	{
-		return SaveBitmap(bitmap, NULL, 1.0f);
+		return SaveToPhotoLibrary(".png", [this, bitmap](const filesystem::path& target, error_code& error)
+		{
+			if (filesystem::exists(target, error))
+			{
+				error = make_error_code(errc::file_exists);
+				return false;
+			}
+
+			if (!SaveBitmap(bitmap, target.c_str(), 1.0f))
+			{
+				error = make_error_code(errc::io_error);
+				return false;
+			}
+
+			return true;
+		});
 	}
 
 	void LinuxPlatform::SetStatusBarMode(MPlatform::StatusBarMode newValue) const
 	{
-		switch (newValue)
-		{
-		case MPlatform::StatusBarMode::kHiddenStatusBar:
-			break;
-
-		case MPlatform::StatusBarMode::kDefaultStatusBar:
-			break;
-
-		case MPlatform::StatusBarMode::kTranslucentStatusBar:
-			break;
-
-		case MPlatform::StatusBarMode::kDarkStatusBar:
-			break;
-
-		case MPlatform::StatusBarMode::kLightTransparentStatusBar:
-			break;
-
-		case MPlatform::StatusBarMode::kDarkTransparentStatusBar:
-			break;
-		}
-
 		fStatusBarMode = newValue;
 	}
 
@@ -480,12 +618,12 @@ namespace Rtt
 
 	int LinuxPlatform::GetStatusBarHeight() const
 	{
-		return 0;
+		return app->IsRunningOnSimulator() ? 20 : 0;
 	}
 
 	int LinuxPlatform::GetTopStatusBarHeightPixels() const
 	{
-		return 0;
+		return GetStatusBarHeight();
 	}
 
 	int LinuxPlatform::GetBottomStatusBarHeightPixels() const
@@ -513,35 +651,53 @@ namespace Rtt
 
 	PlatformExitCallback* LinuxPlatform::GetExitCallback()
 	{
-		return NULL;
+		return app->GetExitCallback();
 	}
 
 	bool LinuxPlatform::RequestSystem(lua_State* L, const char* actionName, int optionsIndex) const
 	{
 		if (Rtt_StringCompareNoCase(actionName, "exitApplication") == 0)
 		{
-			//todo	app->Close(true);
-			return true;
+			const PlatformSimulator::Config* device = app->GetSimulatedDevice();
+
+			if (!device)
+			{
+				PushEvent(SDL_QUIT);
+				return true;
+			}
+
+			if (device->supportsExitRequests)
+			{
+				Rtt_Log("native.requestExit() called - application will close\n");
+				app->PushProjectEvent(sdl::OnCloseProject);
+				return true;
+			}
+
+			CoronaLuaError(L, "native.requestExit() is not supported on device \"%s\".", device->displayName.GetString());
+			return false;
 		}
 
+		CoronaLuaError(L, "system.request() was given unknown command \"%s\".", actionName);
 		return false;
 	}
 
 	void LinuxPlatform::RuntimeErrorNotification(const char* errorType, const char* message, const char* stacktrace) const
 	{
-		SDL_Event e = {};
-		e.type = sdl::OnRuntimeError;
 		char** data = new char* [3];
-		data[0] = strdup(errorType);
-		data[1] = strdup(message);
-		data[2] = strdup(stacktrace);
-		e.user.data1 = data;
-		SDL_PushEvent(&e);
+		data[0] = strdup(errorType ? errorType : "");
+		data[1] = strdup(message ? message : "");
+		data[2] = strdup(stacktrace ? stacktrace : "");
+		app->PushProjectEvent(sdl::OnRuntimeError, data);
 	}
 
 	const MCrypto& LinuxPlatform::GetCrypto() const
 	{
 		return fCrypto;
+	}
+
+	static string ToString(const String& text)
+	{
+		return text.GetString() ? text.GetString() : "";
 	}
 
 	void LinuxPlatform::GetPreference(Category category, Rtt::String* value) const
@@ -553,33 +709,40 @@ namespace Rtt
 		}
 
 		// Fetch the requested preference value.
-		const char* resultPointer = "";
-		string localeName = "En:En";		// fixme
+		string result;
+		const PlatformSimulator::Config* device = app->GetSimulatedDevice();
+
 		switch (category)
 		{
 		case kLocaleLanguage:
-			resultPointer = localeName.substr(0, 2).c_str();
+			result = GetUserLocale().language;
 			break;
 		case kLocaleCountry:
-			resultPointer = localeName.substr(3, 5).c_str();
+			result = GetUserLocale().country;
 			break;
 		case kLocaleIdentifier:
 		case kUILanguage:
 		{
-			resultPointer = localeName.c_str();
+			result = GetUserLocale().GetIdentifier();
 			break;
 		}
 		case kDefaultStatusBarFile:
+			result = device ? ToString(device->statusBarDefaultFile) : "";
 			break;
 		case kDarkStatusBarFile:
+			result = device ? ToString(device->statusBarBlackFile) : "";
 			break;
 		case kTranslucentStatusBarFile:
+			result = device ? ToString(device->statusBarTranslucentFile) : "";
 			break;
 		case kLightTransparentStatusBarFile:
+			result = device ? ToString(device->statusBarLightTransparentFile) : "";
 			break;
 		case kDarkTransparentStatusBarFile:
+			result = device ? ToString(device->statusBarDarkTransparentFile) : "";
 			break;
 		case kScreenDressingFile:
+			result = device ? ToString(device->screenDressingFile) : "";
 			break;
 		case kSubscription:
 			break;
@@ -590,7 +753,7 @@ namespace Rtt
 
 		// Copy the requested preference string to the given value.
 		// Set's value to NULL (an empty string) if the given preference is not supported.
-		value->Set(resultPointer);
+		value->Set(result.c_str());
 	}
 
 	void LinuxPlatform::SetActivityIndicator(bool visible) const
@@ -598,56 +761,37 @@ namespace Rtt
 		app->SetActivityIndicator(visible);
 	}
 
+	LinuxWebProcess& LinuxPlatform::UseWebProcess() const
+	{
+		if (!fWebProcess)
+		{
+			fWebProcess = new LinuxWebProcess(string(fSystemCachesDir.GetString()) + "/WebView");
+		}
+		return *fWebProcess;
+	}
+
 	PlatformWebPopup* LinuxPlatform::GetWebPopup() const
 	{
 		if (!fWebPopup)
 		{
-			fWebPopup = new LinuxWebPopup();
+			fWebPopup = new LinuxWebPopup(UseWebProcess());
 		}
 		return fWebPopup;
 	}
 
 	bool LinuxPlatform::CanShowPopup(const char* name) const
 	{
-		return true;
+		return false;
 	}
 
 	bool LinuxPlatform::ShowPopup(lua_State* L, const char* name, int optionsIndex) const
 	{
-		bool result = false;
-
-		// Validate.
-		if (!L || !name || (strlen(name) <= 0))
-		{
-			return false;
-		}
-
-		// Display the requested window.
-		if (Rtt_StringCompareNoCase(name, "mail") == 0)
-		{
-			// Display a "Send Mail" window.
-		}
-		else if (Rtt_StringCompareNoCase(name, "sms") == 0)
-		{
-			// nop
-		}
-		else if ((Rtt_StringCompareNoCase(name, "rateApp") == 0) || (Rtt_StringCompareNoCase(name, "appStore") == 0))
-		{
-			// nop
-		}
-		else
-		{
-			// Unknown window/popup name. Abort.
-			result = false;
-		}
-
-		// Assume the window was displayed at this point.
-		return result;
+		return false;
 	}
 
 	bool LinuxPlatform::HidePopup(const char* name) const
 	{
-		return true;
+		return false;
 	}
 
 	PlatformDisplayObject* LinuxPlatform::CreateNativeTextBox(const Rect& bounds) const
@@ -660,16 +804,16 @@ namespace Rtt
 		return new LinuxTextBoxObject(bounds, true);
 	}
 
-	void LinuxPlatform::SetKeyboardFocus(PlatformDisplayObject* textObject) const
+	void LinuxPlatform::SetKeyboardFocus(PlatformDisplayObject* object) const
 	{
-		if (textObject)
+		// The Lua function passes on every display object, also those the engine draws itself.
+		if (object && !app->IsNativeObject(object))
 		{
-			//			((LinuxDisplayObject *)textObject)->SetFocus();
+			Rtt_LogException("WARNING: native.setKeyboardFocus() was given an object that is not a native text field or text box.\n");
+			return;
 		}
-		else
-		{
-			//TODO: Remove keyboard focus from native display objects.
-		}
+
+		app->SetNativeFocus(static_cast<LinuxDisplayObject*>(object));
 	}
 
 	PlatformDisplayObject* LinuxPlatform::CreateNativeMapView(const Rect& bounds) const
@@ -679,16 +823,12 @@ namespace Rtt
 
 	PlatformDisplayObject* LinuxPlatform::CreateNativeWebView(const Rect& bounds) const
 	{
-		return new LinuxWebView(bounds);
+		return new LinuxWebView(UseWebProcess(), bounds);
 	}
 
 	PlatformDisplayObject* LinuxPlatform::CreateNativeVideo(const Rect& bounds) const
 	{
-#if (wxUSE_MEDIACTRL == 1)
 		return Rtt_NEW(&GetAllocator(), LinuxVideoObject(bounds));
-#else
-		return NULL;
-#endif
 	}
 
 	PlatformDisplayObject* LinuxPlatform::GetNativeDisplayObjectById(const int objectId) const
@@ -696,30 +836,37 @@ namespace Rtt
 		return NULL;
 	}
 
+	// For a device whose skin names no font size, as in the Windows Simulator
+	static const float kFallbackFontSize = 16;
+
 	Rtt_Real LinuxPlatform::GetStandardFontSize() const
 	{
-		return 16.0f;
+		const PlatformSimulator::Config* device = app->GetSimulatedDevice();
+
+		if (!device)
+		{
+			return kDesktopFontSize;
+		}
+
+		return device->defaultFontSize >= 1 ? device->defaultFontSize : kFallbackFontSize;
+	}
+
+	float LinuxPlatform::GetSimulatorZoomScale() const
+	{
+		return app->GetContext() ? app->GetContext()->GetZoomScale() : 1;
 	}
 
 	S32 LinuxPlatform::GetFontNames(lua_State* L, int index) const
 	{
-		S32 numFonts = 0;
-#if 0
-		Rtt::StringArray fonts(fAllocator);
+		vector<string> families = glyph_freetype_provider::getInstalledFamilies();
 
-		if (NativeToJavaBridge::GetInstance()->GetFonts(fonts))
+		for (size_t i = 0; i < families.size(); i++)
 		{
-			numFonts = fonts.GetLength();
-
-			for (int i = 0; i < numFonts; i++)
-			{
-				lua_pushstring(L, fonts.GetElement(i));
-				lua_rawseti(L, index, i + 1);
-			}
+			lua_pushstring(L, families[i].c_str());
+			lua_rawseti(L, index, i + 1);
 		}
-#endif
 
-		return numFonts;
+		return (S32)families.size();
 	}
 
 	PlatformFont* LinuxPlatform::CreateFont(PlatformFont::SystemFont fontType, Rtt_Real size) const
@@ -729,6 +876,13 @@ namespace Rtt
 
 	PlatformFont* LinuxPlatform::CreateFont(const char* fontName, Rtt_Real size) const
 	{
+		// A font that is not in a file has a name without one of these endings.
+		if (fontName && (Rtt_StringEndsWithNoCase(fontName, ".ttf") || Rtt_StringEndsWithNoCase(fontName, ".otf") || Rtt_StringEndsWithNoCase(fontName, ".ttc")))
+		{
+			String path(fAllocator);
+			PathForFile(fontName, MPlatform::kResourceDir, MPlatform::kTestFileExists, path);
+		}
+
 		bool isBold = false;
 		return Rtt_NEW(fAllocator, LinuxFont(*fAllocator, fontName, size, isBold));
 	}
@@ -786,54 +940,76 @@ namespace Rtt
 		}
 
 		// Handle the given property value.
+		// The Simulator's window does not belong to the project.
+		LinuxAppWindow* window = app->GetContext()->GetAppWindow();
+
 		if (Rtt_StringCompare(key, "windowMode") == 0)
 		{
-			if (lua_type(L, valueIndex) == LUA_TSTRING)
+			if (window && lua_type(L, valueIndex) == LUA_TSTRING)
 			{
-				const char* windowMode = lua_tostring(L, valueIndex);
+				const char* modeName = lua_tostring(L, valueIndex);
+				const NativeWindowMode* mode = NativeWindowMode::FromStringId(modeName);
 
-				if (windowMode != NULL)
+				if (!mode)
 				{
-					if (Rtt_StringCompare(windowMode, "normal") == 0)
-					{
-						PushEvent(sdl::OnWindowNormal);
-					}
-					else if (Rtt_StringCompare(windowMode, "minimized") == 0)
-					{
-						PushEvent(sdl::OnWindowMinimized);
-					}
-					else if (Rtt_StringCompare(windowMode, "maximized") == 0)
-					{
-						PushEvent(sdl::OnWindowMaximized);
-					}
-					else if (Rtt_StringCompare(windowMode, "fullscreen") == 0)
-					{
-						PushEvent(sdl::OnWindowFullscreen);
-					}
+					Rtt_LogException("native.setProperty() was given an invalid \"windowMode\" value name: %s", modeName);
+					return;
 				}
+
+				window->SetMode(*mode);
+				app->GetContext()->UpdateSurfaceSize();
+			}
+		}
+		else if (Rtt_StringCompare(key, "windowSize") == 0)
+		{
+			if (window && lua_type(L, valueIndex) == LUA_TTABLE)
+			{
+				int width;
+				int height;
+				window->GetNormalSize(&width, &height);
+
+				lua_getfield(L, valueIndex, "width");
+				if (lua_type(L, -1) == LUA_TNUMBER)
+				{
+					width = (int)lua_tointeger(L, -1);
+				}
+				lua_pop(L, 1);
+
+				lua_getfield(L, valueIndex, "height");
+				if (lua_type(L, -1) == LUA_TNUMBER)
+				{
+					height = (int)lua_tointeger(L, -1);
+				}
+				lua_pop(L, 1);
+
+				window->SetNormalSize(width, height);
+				app->GetContext()->UpdateSurfaceSize();
 			}
 		}
 		// window title text
 		else if (Rtt_StringCompare(key, "windowTitleText") == 0)
 		{
-			if (lua_type(L, valueIndex) == LUA_TSTRING)
+			if (window && lua_type(L, valueIndex) == LUA_TSTRING)
 			{
-				const char* windowTitle = lua_tostring(L, valueIndex);
-				if (windowTitle != NULL)
-				{
-					app->SetTitle(windowTitle);
-				}
+				app->SetTitle(lua_tostring(L, valueIndex));
 			}
 		}
 		// mouse cursor
 		else if (Rtt_StringCompare(key, "mouseCursorVisible") == 0)
 		{
-			if (lua_type(L, valueIndex) == LUA_TBOOLEAN)
+			const PlatformSimulator::Config* device = app->GetSimulatedDevice();
+
+			if (device)
 			{
-				SDL_Event e = {};
-				e.type = sdl::OnMouseCursorVisible;
-				e.user.code = lua_toboolean(L, valueIndex);
-				SDL_PushEvent(&e);
+				CoronaLuaWarning(L, "native.setProperty(\"%s\") is not supported on device: \"%s\"", key, device->displayName.GetString());
+			}
+			else if (lua_type(L, valueIndex) == LUA_TBOOLEAN)
+			{
+				app->SetCursorVisible(lua_toboolean(L, valueIndex));
+			}
+			else
+			{
+				CoronaLuaWarning(L, "native.setProperty(\"%s\") was given an invalid value type.", key);
 			}
 		}
 		// mouse cursor type
@@ -841,16 +1017,20 @@ namespace Rtt
 		{
 			if (lua_type(L, valueIndex) == LUA_TSTRING)
 			{
-				const char* cursorName = lua_tostring(L, valueIndex);
-				SDL_Event e = {};
-				e.type = sdl::OnSetCursor;
-				e.user.data1 = strdup(cursorName);
-				SDL_PushEvent(&e);
+				app->SetCursor(lua_tostring(L, valueIndex));
+			}
+			else
+			{
+				CoronaLuaWarning(L, "native.setProperty(\"%s\") was given an invalid cursor style.", key);
 			}
 		}
-		else
+		else if (Rtt_StringCompare(key, "simulatorDemoMode") == 0)
 		{
-			Rtt_LogException("SetNativeProperty %s is not implemented\n", key);
+			// plugin.simDemoMode sets it. An app has no menu to hide.
+			if (app->IsRunningOnSimulator() && lua_toboolean(L, valueIndex))
+			{
+				app->PushProjectEvent(sdl::OnStartDemoMode);
+			}
 		}
 	}
 
@@ -865,43 +1045,37 @@ namespace Rtt
 		int pushedValues = 0;
 
 		// Push the requested native property information to Lua.
+		LinuxAppWindow* window = app->GetContext()->GetAppWindow();
+
 		if (Rtt_StringCompare(key, "windowTitleText") == 0)
 		{
-			lua_pushstring(L, app->GetTitle().c_str());
-			pushedValues = 1;
+			if (window)
+			{
+				lua_pushstring(L, app->GetTitle().c_str());
+				pushedValues = 1;
+			}
 		}
 		else if (Rtt_StringCompare(key, "windowMode") == 0)
 		{
-			bool isFullScreen = app->IsFullScreen();
-			bool isMinimized = app->IsIconized();
-			bool isMaximized = app->IsMaximized();
-			bool isNormal = !isFullScreen || !isMinimized || !isMaximized;
-			const char* windowMode = NULL;
-
-			if (isFullScreen)
+			if (window)
 			{
-				windowMode = "fullscreen";
+				lua_pushstring(L, window->GetMode().GetStringId());
+				pushedValues = 1;
 			}
-			else if (isMinimized)
-			{
-				windowMode = "minimized";
-			}
-			else if (isMaximized)
-			{
-				windowMode = "maximized";
-			}
-			else if (isNormal)
-			{
-				windowMode = "normal";
-			}
-
-			lua_pushstring(L, windowMode);
-			pushedValues = 1;
 		}
 		else if (Rtt_StringCompare(key, "mouseCursorVisible") == 0)
 		{
-			lua_pushboolean(L, isMouseCursorVisible);
-			pushedValues = 1;
+			const PlatformSimulator::Config* device = app->GetSimulatedDevice();
+
+			if (!device || device->supportsMouse)
+			{
+				lua_pushboolean(L, app->IsCursorVisible());
+				pushedValues = 1;
+			}
+			else
+			{
+				CoronaLuaWarning(L, "native.getProperty(\"%s\") is not supported on device: \"%s\"", key, device->displayName.GetString());
+			}
 		}
 		else
 		{
@@ -943,24 +1117,27 @@ namespace Rtt
 		}
 		else if (Rtt_StringCompare(key, "appVersionString") == 0)
 		{
-			// Return an empty version string since it is unknown by the simulator.
-			lua_pushstring(L, ""); // todo
+			// The version is unknown to the Simulator.
+			lua_pushstring(L, app->IsRunningOnSimulator() ? "" : app->GetVersion().c_str());
 		}
 		else if (Rtt_StringCompare(key, "bundleID") == 0)
 		{
-			lua_pushstring(L, ""); // todo
+			// The same placeholder as in Windows apps, which have no bundle ID either
+			lua_pushstring(L, "com.coronalabs.NewApp");
 		}
 		else if (Rtt_StringCompare(key, "isoCountryCode") == 0)
 		{
 			// Fetch the ISO 3166-1 country code.
-			lua_pushstring(L, ""); // todo
+			lua_pushstring(L, GetUserLocale().country.c_str());
 		}
 		else if (Rtt_StringCompare(key, "isoLanguageCode") == 0)
 		{
 			// Fetch the ISO 639 language code with an ISO 15924 script code appended to it if available.
 			// Note: This will return a 3 letter ISO 639-2 code if current language is not in the 2 letter ISO 639-1 standard.
 			//       For example, this can happen with the Hawaiian language, which will return "haw".
-			lua_pushstring(L, ""); // todo
+			string languageTag = GetUserLocale().GetLanguageTag();
+			transform(languageTag.begin(), languageTag.end(), languageTag.begin(), ::tolower);
+			lua_pushstring(L, languageTag.c_str());
 		}
 		else
 		{
@@ -1030,96 +1207,302 @@ namespace Rtt
 	void LinuxPlatform::GetSafeAreaInsetsPixels(Rtt_Real& top, Rtt_Real& left, Rtt_Real& bottom, Rtt_Real& right) const
 	{
 		top = left = bottom = right = 0;
+
+		const PlatformSimulator::Config* device = app->GetSimulatedDevice();
+
+		if (!device)
+		{
+			return;
+		}
+
+		const DeviceOrientation::Type orientation = fDevice.GetOrientation();
+		const bool isStatusBarVisible = fStatusBarMode != MPlatform::kHiddenStatusBar;
+
+		if (!DeviceOrientation::IsSideways(orientation))
+		{
+			top = device->safeScreenInsetTop + (isStatusBarVisible ? device->safeScreenInsetStatusBar : 0);
+			left = device->safeScreenInsetLeft;
+			bottom = device->safeScreenInsetBottom;
+			right = device->safeScreenInsetRight;
+			return;
+		}
+
+		const bool isLandscapeLeft = orientation == DeviceOrientation::kSidewaysLeft;
+
+		if (isLandscapeLeft && device->safeLandscapeLeftScreenInsetTop >= 0)
+		{
+			top = device->safeLandscapeLeftScreenInsetTop;
+			left = Max(device->safeLandscapeLeftScreenInsetLeft, 0.0f);
+			bottom = Max(device->safeLandscapeLeftScreenInsetBottom, 0.0f);
+			right = Max(device->safeLandscapeLeftScreenInsetRight, 0.0f);
+		}
+		else
+		{
+			top = device->safeLandscapeScreenInsetTop;
+			left = device->safeLandscapeScreenInsetLeft;
+			bottom = device->safeLandscapeScreenInsetBottom;
+			right = device->safeLandscapeScreenInsetRight;
+
+			// The landscape insets of a skin are those of landscapeRight.
+			if (isLandscapeLeft)
+			{
+				Swap(left, right);
+			}
+		}
+
+		if (isStatusBarVisible)
+		{
+			(device->isLandscapeStatusBarInsetOnRight ? right : top) += device->safeLandscapeScreenInsetStatusBar;
+		}
+	}
+
+	int LinuxPlatform::GetReservedRegionsPixels(ReservedRegion* outRegions, int maxCount) const
+	{
+	#ifdef Rtt_AUTHORING_SIMULATOR
+		const PlatformSimulator::Config* device = app->GetSimulatedDevice();
+
+		if (device && outRegions && maxCount > 0)
+		{
+			return PlatformSimulator::ReservedRegionsForOrientation(device->reservedRegions, fDevice.GetOrientation(),
+				Rtt_FloatToReal(device->screenWidth), Rtt_FloatToReal(device->screenHeight), outRegions, maxCount);
+		}
+	#endif
+
+		return 0;
+	}
+
+	static bool IsPreferenceCategorySupported(const char* categoryName, string& errorMessage)
+	{
+		if (Rtt_StringCompare(categoryName, Preference::kCategoryNameApp) == 0 || Rtt_StringCompare(categoryName, Preference::kCategoryNameSimulator) == 0)
+		{
+			return true;
+		}
+
+		errorMessage = "Given unknown preference category name \"";
+		errorMessage += categoryName ? categoryName : "";
+		errorMessage += "\"";
+		return false;
+	}
+
+	static string EscapePreferenceKey(const char* keyName)
+	{
+		string escapedKey;
+
+		for (const char* c = keyName; *c != '\0'; c++)
+		{
+			if (*c == '/')
+			{
+				escapedKey += "%2F";
+			}
+			else if (*c == '%')
+			{
+				escapedKey += "%25";
+			}
+			else
+			{
+				escapedKey += *c;
+			}
+		}
+
+		return escapedKey;
+	}
+
+	// Every preference is a file of its own. A key that is a file name is used as it is, after "category.".
+	// Any other key follows "category:", escaped, or as a checksum when it is too long.
+	static string GetPreferencePath(const String& directory, const char* categoryName, const char* keyName)
+	{
+		string fileName = string(categoryName) + "." + keyName;
+
+		if (strpbrk(keyName, "/%") || fileName.length() > NAME_MAX)
+		{
+			fileName = string(categoryName) + ":" + EscapePreferenceKey(keyName);
+
+			if (fileName.length() > NAME_MAX)
+			{
+				// It has no "%", so it never equals an escaped key.
+				fileName = string(categoryName) + ":" + CalculateMD5(keyName);
+			}
+		}
+
+		return string(directory.GetString()) + "/" + fileName;
+	}
+
+	// Early Linux builds saved keys with "/" or "%" under these names, which two keys can share. Empty for any other key.
+	static string GetLegacyPreferencePath(const String& directory, const char* categoryName, const char* keyName)
+	{
+		if (!strpbrk(keyName, "/%"))
+		{
+			return "";
+		}
+
+		string fileName = string(categoryName) + "." + (strchr(keyName, '/') ? EscapePreferenceKey(keyName) : keyName);
+		return fileName.length() > NAME_MAX ? "" : string(directory.GetString()) + "/" + fileName;
+	}
+
+	static PreferenceValue::StringResult GetStoredString(const PreferenceValue& value)
+	{
+		if (value.GetType() != PreferenceValue::kTypeFloatDouble)
+		{
+			return value.ToString();
+		}
+
+		// PreferenceValue::ToString() keeps six digits, which changes larger numbers.
+		double number = value.ToFloatDouble().GetValue();
+		string text;
+
+		for (int precision = 15; precision <= 17 && (text.empty() || strtod(text.c_str(), NULL) != number); precision += 2)
+		{
+			ostringstream stream;
+			stream.imbue(locale::classic());
+			stream << setprecision(precision) << number;
+			text = stream.str();
+		}
+
+		return PreferenceValue::StringResult::SucceededWith(Rtt_MakeSharedConstStdStringPtr(text.c_str()));
 	}
 
 	Preference::ReadValueResult LinuxPlatform::GetPreference(const char* categoryName, const char* keyName) const
 	{
-		// add category name as prefix
-		std::string key(categoryName);
+		string errorMessage;
 
-		if (strlen(keyName) > 0)
+		if (!IsPreferenceCategorySupported(categoryName, errorMessage))
 		{
-			key += '.';
-			key += keyName;
-		}
-		char val[1024];
-
-		// maybe it would be better to use sqlite3 ??
-		std::string path = fSystemCachesDir.GetString();
-		path += '/';
-		path += key;
-		FILE* f = fopen(path.c_str(), "rb");
-		bool rc = false;
-
-		if (f)
-		{
-			int n = fread(val, 1, sizeof(val) - 1, f);
-			val[n] = '\0';
-			fclose(f);
-			rc = true;
+			return Preference::ReadValueResult::FailedWith(errorMessage.c_str());
 		}
 
-		return rc == false ? Preference::ReadValueResult::kPreferenceNotFound : Preference::ReadValueResult::SucceededWith(val);
+		if (Rtt_StringIsEmpty(keyName))
+		{
+			return Preference::ReadValueResult::kPreferenceNotFound;
+		}
+
+		ifstream file(GetPreferencePath(fSystemCachesDir, categoryName, keyName), ios::binary);
+
+		if (!file)
+		{
+			string legacyPath = GetLegacyPreferencePath(fSystemCachesDir, categoryName, keyName);
+
+			if (!legacyPath.empty())
+			{
+				file.clear();
+				file.open(legacyPath, ios::binary);
+			}
+		}
+
+		if (!file.is_open())
+		{
+			return Preference::ReadValueResult::kPreferenceNotFound;
+		}
+
+		string value((istreambuf_iterator<char>(file)), istreambuf_iterator<char>());
+		return Preference::ReadValueResult::SucceededWith(PreferenceValue(Rtt_MakeSharedConstStdStringPtr(value.c_str(), value.length())));
 	}
 
 	OperationResult LinuxPlatform::SetPreferences(const char* categoryName, const PreferenceCollection& preferences) const
 	{
-		bool rc = true;
+		string errorMessage;
 
-		for (int index = preferences.GetCount() - 1; index >= 0 && rc == true; index--)
+		if (!IsPreferenceCategorySupported(categoryName, errorMessage))
 		{
-			// Fetch the next preference to write to the database.
+			return OperationResult::FailedWith(errorMessage.c_str());
+		}
+
+		// Write every value to a temporary file first, so that a failure leaves all of the old values in place.
+		vector<pair<string, string>> paths;
+
+		for (int index = 0; index < preferences.GetCount() && errorMessage.empty(); index++)
+		{
 			auto preferencePointer = preferences.GetByIndex(index);
 
-			if (preferencePointer != NULL)
+			if (!preferencePointer)
 			{
-				// add category name as prefix
-				std::string key(categoryName);
-				key += '.';
-				key += preferencePointer->GetKeyName();
+				continue;
+			}
 
-				PreferenceValue pval = preferencePointer->GetValue();
+			PreferenceValue::StringResult value = GetStoredString(preferencePointer->GetValue());
 
-				// Insert the preference value as string.
-				PreferenceValue::StringResult strval = pval.ToString();
-				const char* val = strval.GetValue()->c_str();
+			if (value.HasFailed())
+			{
+				errorMessage = value.GetUtf8Message() ? value.GetUtf8Message() : "Failed to convert the value to a string.";
+				break;
+			}
 
-				// maybe it would be better to use sqlite3 ??
-				std::string path = fSystemCachesDir.GetString();
-				path += '/';
-				path += key;
-				FILE* f = fopen(path.c_str(), "wb");
+			// Several instances of an app can write at the same time. Only the user can read the file that mkstemp() creates.
+			string temporaryPath = string(fSystemCachesDir.GetString()) + "/~XXXXXX";
+			int descriptor = mkstemp(&temporaryPath[0]);
+			bool isWritten = false;
 
-				if (f)
-				{
-					fwrite(val, 1, strlen(val), f);
-					fclose(f);
-					rc = true;
-				}
+			if (descriptor >= 0)
+			{
+				paths.push_back(make_pair(temporaryPath, GetPreferencePath(fSystemCachesDir, categoryName, preferencePointer->GetKeyName())));
+
+				FILE* file = fdopen(descriptor, "wb");
+				size_t length = value.GetValue().NotNull() ? value.GetValue()->length() : 0;
+				isWritten = length == 0 || fwrite(value.GetValue()->data(), 1, length, file) == length;
+				isWritten = fclose(file) == 0 && isWritten;
+			}
+
+			if (!isWritten)
+			{
+				errorMessage = "Failed to write the preference \"";
+				errorMessage += preferencePointer->GetKeyName();
+				errorMessage += "\": ";
+				errorMessage += strerror(errno);
 			}
 		}
-		return rc == false ? OperationResult::FailedWith("SetPreferences failed") : Rtt::OperationResult::kSucceeded;
+
+		for (const auto& path : paths)
+		{
+			if (!errorMessage.empty())
+			{
+				unlink(path.first.c_str());
+			}
+			else if (rename(path.first.c_str(), path.second.c_str()) != 0)
+			{
+				errorMessage = "Failed to write " + path.second + ": " + strerror(errno);
+				unlink(path.first.c_str());
+			}
+		}
+
+		return errorMessage.empty() ? OperationResult::kSucceeded : OperationResult::FailedWith(errorMessage.c_str());
 	}
 
 	OperationResult LinuxPlatform::DeletePreferences(const char* categoryName, const char** keyNameArray, U32 keyNameCount) const
 	{
-		bool rc = true;
+		string errorMessage;
 
-		for (int i = 0; i < keyNameCount && keyNameArray && rc; i++)
+		if (!IsPreferenceCategorySupported(categoryName, errorMessage))
 		{
-			// Fetch the next preference key, add category name as prefix
-			std::string key(categoryName);
-			key += '.';
-			key += keyNameArray[i];
-
-			// maybe it would be better to use sqlite3 ??
-			std::string path = fSystemCachesDir.GetString();
-			path += '/';
-			path += key;
-			int n = Rtt_DeleteFile(path.c_str());
-			rc = n == 0 ? true : false;
+			return OperationResult::FailedWith(errorMessage.c_str());
 		}
-		return rc == false ? OperationResult::FailedWith("DeletePreferences failed") : Rtt::OperationResult::kSucceeded;
+
+		if (!keyNameArray)
+		{
+			return OperationResult::FailedWith("Key array cannot be null.");
+		}
+
+		for (U32 i = 0; i < keyNameCount; i++)
+		{
+			if (!keyNameArray[i])
+			{
+				continue;
+			}
+
+			string path = GetPreferencePath(fSystemCachesDir, categoryName, keyNameArray[i]);
+
+			if (unlink(path.c_str()) != 0 && errno != ENOENT)
+			{
+				errorMessage = "Failed to delete " + path + ": " + strerror(errno);
+			}
+
+			string legacyPath = GetLegacyPreferencePath(fSystemCachesDir, categoryName, keyNameArray[i]);
+
+			if (!legacyPath.empty() && unlink(legacyPath.c_str()) != 0 && errno != ENOENT)
+			{
+				errorMessage = "Failed to delete " + legacyPath + ": " + strerror(errno);
+			}
+		}
+
+		return errorMessage.empty() ? OperationResult::kSucceeded : OperationResult::FailedWith(errorMessage.c_str());
 	}
 
 	void LinuxPlatform::Suspend() const

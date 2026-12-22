@@ -9,17 +9,86 @@
 
 #include "Core/Rtt_Build.h"
 #include "Rtt_LinuxDevice.h"
+#include "Rtt_LinuxUtils.h"
+#ifdef Rtt_AUTHORING_SIMULATOR
+#include "Rtt_LinuxApp.h"
+#endif
+#include <SDL.h>
+#include <algorithm>
+#include <dirent.h>
+#include <fstream>
+#include <string.h>
 #include <sys/utsname.h>
 
 namespace Rtt
 {
 	static utsname uts;
 
+	static std::string ReadFirstLine(const std::string& filePath)
+	{
+		std::ifstream file(filePath);
+		std::string line;
+		std::getline(file, line);
+
+		// Device tree files end with a null character.
+		line = line.c_str();
+		return trim(line);
+	}
+
+	static std::string ReadMachineId()
+	{
+		for (const char* filePath : { "/etc/machine-id", "/var/lib/dbus/machine-id" })
+		{
+			std::string id = ReadFirstLine(filePath);
+
+			if (id.size() == 32)
+			{
+				return id;
+			}
+		}
+
+		return "";
+	}
+
+	static std::string ReadFirstMacAddress()
+	{
+		const std::string kNetworkDir = "/sys/class/net/";
+		std::vector<std::string> names;
+
+		if (DIR* dir = opendir(kNetworkDir.c_str()))
+		{
+			while (const dirent* entry = readdir(dir))
+			{
+				if (entry->d_name[0] != '.')
+				{
+					names.push_back(entry->d_name);
+				}
+			}
+
+			closedir(dir);
+		}
+
+		std::sort(names.begin(), names.end());
+
+		for (const std::string& name : names)
+		{
+			std::string address = ReadFirstLine(kNetworkDir + name + "/address");
+
+			if (!address.empty() && address.find_first_not_of("0:") != std::string::npos)
+			{
+				return address;
+			}
+		}
+
+		return "";
+	}
+
 #pragma region Constructors / Destructors
 	LinuxDevice::LinuxDevice(Rtt_Allocator& allocator)
 		: fAllocator(allocator),
 		fInputDeviceManager(&allocator),
-		fOrientation(DeviceOrientation::kUnknown)
+		fOrientation(DeviceOrientation::kUnknown),
+		fSimulatedDevice(NULL)
 	{
 	}
 
@@ -50,71 +119,55 @@ namespace Rtt
 
 	bool LinuxDevice::HasEventSource(EventType type) const
 	{
-		bool hasEventSource = false;
-
 		switch (type)
 		{
 		case MPlatformDevice::kGyroscopeEvent:
-			break;
+		case MPlatformDevice::kHeadingEvent:
+		case MPlatformDevice::kFoldEvent:
+			return false;
+
+		case MPlatformDevice::kMultitouchEvent:
+			// Windows lets every window receive touches, also without a touch screen.
+			return true;
+
+		case MPlatformDevice::kAccelerometerEvent:
 		case MPlatformDevice::kOrientationEvent:
 		case MPlatformDevice::kLocationEvent:
-		case MPlatformDevice::kHeadingEvent:
-		case MPlatformDevice::kMultitouchEvent:
+			return fSimulatedDevice != NULL;
+
+		case MPlatformDevice::kInputDeviceStatusEvent:
+			return !fSimulatedDevice || fSimulatedDevice->supportsInputDevices;
+
 		case MPlatformDevice::kKeyEvent:
-		case MPlatformDevice::kAccelerometerEvent:
-			hasEventSource = true;
-			break;
-		case MPlatformDevice::kFoldEvent:
-			break;
+			return !fSimulatedDevice || fSimulatedDevice->supportsKeyEvents;
+
+		case MPlatformDevice::kMouseEvent:
+			// The Simulator sends mouse events on every skin.
+			return true;
+
 		default:
 			Rtt_ASSERT_NOT_REACHED();
-			break;
+			return false;
 		}
-		return hasEventSource;
 	}
 
 	void LinuxDevice::BeginNotifications(EventType type) const
 	{
 		fTracker.BeginNotifications(type);
 
-		switch (type)
+#ifdef Rtt_AUTHORING_SIMULATOR
+		// Every Simulator reports this location in Palo Alto once.
+		if (type == MPlatformDevice::kLocationEvent && app->GetRuntime())
 		{
-		case MPlatformDevice::kOrientationEvent:
-		case MPlatformDevice::kLocationEvent:
-		case MPlatformDevice::kAccelerometerEvent:
-		case MPlatformDevice::kGyroscopeEvent:
-		case MPlatformDevice::kHeadingEvent:
-		case MPlatformDevice::kMultitouchEvent:
-			break;
-		case MPlatformDevice::kFoldEvent:
-			// Fold state is observed by the platform whenever it is available; nothing to start or stop.
-			break;
-		default:
-			Rtt_ASSERT_NOT_REACHED();
-			break;
+			LocationEvent event(37.448485, -122.158911, 0.0, 50.0, -1.0, -1.0, (double)time(NULL));
+			app->GetRuntime()->DispatchEvent(event);
 		}
+#endif
 	}
 
 	void LinuxDevice::EndNotifications(EventType type) const
 	{
 		fTracker.EndNotifications(type);
-
-		switch (type)
-		{
-		case MPlatformDevice::kOrientationEvent:
-		case MPlatformDevice::kLocationEvent:
-		case MPlatformDevice::kAccelerometerEvent:
-		case MPlatformDevice::kGyroscopeEvent:
-		case MPlatformDevice::kHeadingEvent:
-		case MPlatformDevice::kMultitouchEvent:
-			break;
-		case MPlatformDevice::kFoldEvent:
-			// Fold state is observed by the platform whenever it is available; nothing to start or stop.
-			break;
-		default:
-			Rtt_ASSERT_NOT_REACHED();
-			break;
-		}
 	}
 
 	bool LinuxDevice::DoesNotify(EventType type) const
@@ -124,34 +177,63 @@ namespace Rtt
 
 	const char* LinuxDevice::GetModel() const
 	{
-		uname(&uts);
-		return uts.nodename ? uts.nodename : "";		// ubuntu
+		if (fSimulatedDevice)
+		{
+			return fSimulatedDevice->displayName.GetString();
+		}
+
+		if (fModel.empty())
+		{
+			fModel = ReadFirstLine("/sys/devices/virtual/dmi/id/product_name");
+
+			if (fModel.empty())
+			{
+				fModel = ReadFirstLine("/proc/device-tree/model");
+			}
+
+			if (fModel.empty())
+			{
+				fModel = "Unknown";
+			}
+		}
+
+		return fModel.c_str();
 	}
 
 	const char* LinuxDevice::GetName() const
 	{
 		uname(&uts);
-		return uts.release ? uts.release : "";
+		return uts.nodename;
 	}
 
 	const char* LinuxDevice::GetUniqueIdentifier(IdentifierType t) const
 	{
-		const char* result = "";
-
-		switch (t)
+		if (t != MPlatformDevice::kDeviceIdentifier)
 		{
-		case MPlatformDevice::kDeviceIdentifier:
-			break;
-		case MPlatformDevice::kHardwareIdentifier:
-			break;
-		case MPlatformDevice::kOSIdentifier:
-			break;
-		case MPlatformDevice::kUdidIdentifier:
-			break;
-		default:
-			break;
+			return NULL;
 		}
-		return result;
+
+		if (fDeviceIdentifier.empty())
+		{
+			std::string id = ReadMachineId();
+
+			if (id.empty())
+			{
+				id = ReadFirstMacAddress();
+			}
+
+			if (id.empty())
+			{
+				Rtt_LogException("Warning: Unable to fetch a machine ID ('deviceID' not set)\n");
+				id = "0";
+			}
+
+			// The machine id is confidential, and the prefix keeps its hash different from the one another program would show.
+			fDeviceIdentifier = CalculateMD5("solar2d:" + id);
+			std::transform(fDeviceIdentifier.begin(), fDeviceIdentifier.end(), fDeviceIdentifier.begin(), ::tolower);
+		}
+
+		return fDeviceIdentifier.c_str();
 	}
 
 	MPlatformDevice::EnvironmentType LinuxDevice::GetEnvironment() const
@@ -170,8 +252,15 @@ namespace Rtt
 
 	const char* LinuxDevice::GetPlatformVersion() const
 	{
-		uname(&uts);
-		return uts.version ? uts.version : "";
+		if (fPlatformVersion.empty())
+		{
+			uname(&uts);
+			int major = 0;
+			int minor = 0;
+			fPlatformVersion = sscanf(uts.release, "%d.%d", &major, &minor) == 2 ? std::to_string(major) + "." + std::to_string(minor) : "Unknown";
+		}
+
+		return fPlatformVersion.c_str();
 	}
 
 	const char* LinuxDevice::GetProductName() const
@@ -205,13 +294,27 @@ namespace Rtt
 
 	const char* LinuxDevice::GetPlatform() const
 	{
-		uname(&uts);
-		return uts.sysname ? uts.sysname : "";
+		return fSimulatedDevice ? fSimulatedDevice->osName.GetString() : "linux";
 	}
 
 	const char* LinuxDevice::GetManufacturer() const
 	{
-		return "Solar2D";
+		if (fSimulatedDevice)
+		{
+			return fSimulatedDevice->displayManufacturer.GetString();
+		}
+
+		if (fManufacturer.empty())
+		{
+			fManufacturer = ReadFirstLine("/sys/devices/virtual/dmi/id/sys_vendor");
+
+			if (fManufacturer.empty())
+			{
+				fManufacturer = "Unknown";
+			}
+		}
+
+		return fManufacturer.c_str();
 	}
 
 #pragma endregion

@@ -23,18 +23,25 @@ namespace Rtt
 {
 	void PushEvent(int evt);
 
+	// Opens the project at a path and then runs a command of the File menu for it.
+	static bool OpenProjectAndRun(const char* path, int command)
+	{
+		if (Rtt_StringIsEmpty(path))
+		{
+			return false;
+		}
+
+		LinuxSimulatorServices().OpenProject(path);
+		PushEvent(command);
+		return true;
+	}
+
 	LinuxSimulatorServices::LinuxSimulatorServices()
 	{
 	}
 
 	LinuxSimulatorServices::~LinuxSimulatorServices()
 	{
-	}
-
-	bool LinuxSimulatorServices::CloneProject() const
-	{
-		PushEvent(sdl::OnCloneProject);
-		return true;
 	}
 
 	bool LinuxSimulatorServices::NewProject() const
@@ -54,20 +61,13 @@ namespace Rtt
 
 	bool LinuxSimulatorServices::BuildProject(const char* platformName) const
 	{
-		TargetDevice::Platform platformType = TargetDevice::PlatformForString(platformName);
-
-		switch (platformType)
-		{
-		case TargetDevice::kAndroidPlatform:
-			return true;
-		}
-
+		Rtt_TRACE_SIM(("WARNING: BuildProject not available on Linux\n"));
 		return false;
 	}
 
 	void LinuxSimulatorServices::ShowSampleCode() const
 	{
-		OpenURL("/opt/Solar2D/SampleCode");
+		PushEvent(sdl::OnOpenSampleProjects);
 	}
 
 	// stub to match Mac implementation
@@ -112,17 +112,19 @@ namespace Rtt
 		Rtt_TRACE_SIM(("WARNING: CloseWindow not available on Linux\n"));
 	}
 
-	// Get the value of the given preference (user registry setting)
 	const char* LinuxSimulatorServices::GetPreference(const char* prefName) const
 	{
-		//Rtt_ASSERT(0 && "todo");
-		return 0;
+		Config& config = app->GetConfig();
+		return !Rtt_StringIsEmpty(prefName) && config.HasItem(prefName) ? config[prefName].c_str() : NULL;
 	}
 
-	// Set the value of the given preference (user registry setting)
 	void LinuxSimulatorServices::SetPreference(const char* prefName, const char* prefValue) const
 	{
-		Rtt_ASSERT(0 && "todo");
+		if (!Rtt_StringIsEmpty(prefName))
+		{
+			app->GetConfig()[prefName] = prefValue ? prefValue : "";
+			app->GetConfig().Save();
+		}
 	}
 
 	// Get the value of the document edited flag
@@ -144,9 +146,10 @@ namespace Rtt
 		Rtt_TRACE_SIM(("WARNING: SetWindowResizeListener not available on Linux\n"));
 	}
 
-	// stub to match Mac implementation
 	void LinuxSimulatorServices::SetCursorRect(const char* cursorName, int x, int y, int width, int height) const
 	{
+		const SDL_Rect region = { x, y, Max(width, 0), Max(height, 0) };
+		app->SetCursorRegion(cursorName ? cursorName : "", region);
 	}
 
 	// Gets a list of recent projects
@@ -157,8 +160,7 @@ namespace Rtt
 
 	const char* LinuxSimulatorServices::GetSubscription(S32* expirationTimestamp) const
 	{
-		Rtt_ASSERT(0 && "todo");
-		return 0;
+		return NULL;
 	}
 
 	// stub to match Mac implementation
@@ -167,9 +169,10 @@ namespace Rtt
 		Rtt_TRACE_SIM(("WARNING: SetWindowTitle not available on Linux\n"));
 	}
 
+	// stub to match Mac implementation
 	void LinuxSimulatorServices::OpenTextEditor(const char* filename) const
 	{
-		PushEvent(sdl::OnOpenInEditor);
+		Rtt_TRACE_SIM(("WARNING: OpenTextEditor not available on Linux\n"));
 	}
 
 	// stub to match Mac implementation
@@ -196,19 +199,16 @@ namespace Rtt
 
 	bool LinuxSimulatorServices::EditProject(const char* name) const
 	{
-		PushEvent(sdl::OnOpenInEditor);
-		return true;
+		return OpenProjectAndRun(name, sdl::OnOpenInEditor);
 	}
 
 	bool LinuxSimulatorServices::ShowProjectFiles(const char* name) const
 	{
-		PushEvent(sdl::OnShowProjectFiles);
-		return true;
+		return OpenProjectAndRun(name, sdl::OnShowProjectFiles);
 	}
 
 	bool LinuxSimulatorServices::ShowProjectSandbox(const char* name) const
 	{
-		PushEvent(sdl::OnShowProjectSandbox);
-		return true;
+		return OpenProjectAndRun(name, sdl::OnShowProjectSandbox);
 	}
 }; // namespace Rtt

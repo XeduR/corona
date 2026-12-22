@@ -48,12 +48,56 @@ namespace Rtt
 
 	S32 LinuxScreenSurface::DeviceWidth() const
 	{
-		return (fContext->GetOrientation() == DeviceOrientation::kUpright  || fContext->GetOrientation() == DeviceOrientation::kUpsideDown) ? Width() : Height();
+		const PlatformSimulator::Config* device = fContext->GetSimulatedDevice();
+
+		if (device)
+		{
+			return (S32)(device->screenWidth + 0.5f);
+		}
+
+		return DeviceOrientation::IsSideways(fContext->GetOrientation()) ? Height() : Width();
 	}
 
 	S32 LinuxScreenSurface::DeviceHeight() const
 	{
-		return (fContext->GetOrientation() == DeviceOrientation::kUpright  || fContext->GetOrientation() == DeviceOrientation::kUpsideDown) ? Height() : Width();
+		const PlatformSimulator::Config* device = fContext->GetSimulatedDevice();
+
+		if (device)
+		{
+			return (S32)(device->screenHeight + 0.5f);
+		}
+
+		return DeviceOrientation::IsSideways(fContext->GetOrientation()) ? Width() : Height();
+	}
+
+	S32 LinuxScreenSurface::AdaptiveWidth() const
+	{
+	#ifdef Rtt_AUTHORING_SIMULATOR
+		const PlatformSimulator::Config* device = fContext->GetSimulatedDevice();
+		const S32 width = device ? device->GetAdaptiveWidth() : 0;
+
+		if (width > 0)
+		{
+			return width;
+		}
+	#endif
+
+		return DeviceWidth();
+	}
+
+	S32 LinuxScreenSurface::AdaptiveHeight() const
+	{
+	#ifdef Rtt_AUTHORING_SIMULATOR
+		const PlatformSimulator::Config* device = fContext->GetSimulatedDevice();
+		const S32 height = device ? device->GetAdaptiveHeight() : 0;
+
+		if (height > 0)
+		{
+			return height;
+		}
+	#endif
+
+		return DeviceHeight();
 	}
 
 	void LinuxScreenSurface::getWindowSize(int* w, int* h)

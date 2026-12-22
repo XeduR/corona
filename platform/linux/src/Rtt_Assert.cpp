@@ -13,10 +13,6 @@
 #include "Core/Rtt_Types.h"
 #include "Core/Rtt_Assert.h"
 
-#ifdef Rtt_LINUX_ENV 
-void LinuxLog(const char* buf, int len);
-#endif
-
 #ifdef Rtt_EMSCRIPTEN_ENV
 #undef Rtt_Log
 #undef Rtt_LogException
@@ -38,6 +34,7 @@ Rtt_EXPORT_BEGIN
 //#endif
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <stdarg.h>
 #include <string.h>
 #if defined( Rtt_ANDROID_ENV )
@@ -47,9 +44,6 @@ Rtt_EXPORT_BEGIN
 #include <windows.h>
 #endif
 
-#ifdef Rtt_LINUX_ENV
-static bool linuxIsErrorMsg = false;
-#endif
 /// Static variable set to non-zero if logging is enabled. Set to zero if logging is disabled.
 static int fIsLoggingEnabled = 1;
 
@@ -109,10 +103,6 @@ Rtt_LogGetHandler(void)
 int
 Rtt_LogException( const char *format, ... )
 {
-#if defined(Rtt_LINUX_ENV) && defined(Rtt_SIMULATOR)
-	linuxIsErrorMsg = true;
-#endif
-
 	int result = 0;
 	va_list ap;
 
@@ -237,22 +227,47 @@ Rtt_VLogException(const char* format, va_list ap)
 			}, buffer);
 	}
 #else
-#if defined(Rtt_LINUX_ENV) && defined(Rtt_SIMULATOR)
-#if !defined(CORONABUILDER_LINUX)
-	char buffer[4096];
-	va_list apCopy;
-	va_copy(apCopy, ap);
+	char stringBufferOnStack[1024];
+	char* message = stringBufferOnStack;
+	va_list lengthArguments;
 
-	int n = vsnprintf(buffer, sizeof(buffer) - 1, format, apCopy);
-	if (n > 0)
+	va_copy( lengthArguments, ap );
+	result = vsnprintf( stringBufferOnStack, sizeof( stringBufferOnStack ), format, lengthArguments );
+	va_end( lengthArguments );
+
+	if ( result >= (int)sizeof( stringBufferOnStack ) - 1 )
 	{
-		LinuxLog(buffer, n);
-	}
-#endif
-#endif
+		message = (char*)malloc( result + 2 );
 
-	result = vfprintf( stderr, format, ap );
-	fflush( stderr );
+		if ( message )
+		{
+			vsnprintf( message, result + 1, format, ap );
+		}
+		else
+		{
+			// The beginning of the message is better than none.
+			message = stringBufferOnStack;
+			result = (int)sizeof( stringBufferOnStack ) - 1;
+		}
+	}
+
+	if ( result >= 0 )
+	{
+		// The next message starts a line of its own, as on Windows.
+		if ( result == 0 || message[result - 1] != '\n' )
+		{
+			message[result++] = '\n';
+		}
+
+		// One write per message, so that output of other threads does not end up inside it.
+		result = (int)fwrite( message, 1, result, stderr );
+		fflush( stderr );
+	}
+
+	if ( message != stringBufferOnStack )
+	{
+		free( message );
+	}
 #endif
 
 #else
@@ -272,10 +287,6 @@ Rtt_Log( const char *format, ... )
 
 	if (Rtt_LogIsEnabled())
 	{
-#if defined(Rtt_LINUX_ENV) && defined(Rtt_SIMULATOR)
-		linuxIsErrorMsg = false;
-#endif
-
 		va_list ap;
 		va_start(ap, format);
 		result = Rtt_VLogException(format, ap);

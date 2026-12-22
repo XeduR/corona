@@ -282,21 +282,21 @@ namespace Rtt
 		}
 
 		// Fetch the requested preference value.
-		const char *resultPointer = "";
+		string result;
 		string localeName = "en_US"; // hack
 
 		switch (category)
 		{
 			case kLocaleLanguage:
-				resultPointer = localeName.substr(0, 2).c_str();
+				result = localeName.substr(0, 2);
 				break;
 			case kLocaleCountry:
-				resultPointer = localeName.substr(3, 2).c_str();
+				result = localeName.substr(3, 2);
 				break;
 			case kLocaleIdentifier:
 			case kUILanguage:
 			{
-				resultPointer = localeName.c_str();
+				result = localeName;
 				break;
 			}
 			case kDefaultStatusBarFile:
@@ -320,7 +320,7 @@ namespace Rtt
 
 		// Copy the requested preference string to the given value.
 		// Set's value to NULL (an empty string) if the given preference is not supported.
-		value->Set(resultPointer);
+		value->Set(result.c_str());
 	}
 
 	Preference::ReadValueResult LinuxConsolePlatform::GetPreference(const char *categoryName, const char *keyName) const

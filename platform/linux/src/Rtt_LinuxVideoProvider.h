@@ -13,13 +13,13 @@
 
 namespace Rtt
 {
-	/// Provides an video picker window. Selected video can be sent to a Lua listener function.
+	/// As on Windows, videos can be neither selected nor captured, and the listener is not called.
 	class LinuxVideoProvider : public PlatformVideoProvider
 	{
 	public:
-		LinuxVideoProvider(const ResourceHandle<lua_State> &handle, int w, int h);
+		LinuxVideoProvider(const ResourceHandle<lua_State>& handle);
 
-		virtual bool Supports(int source) const;
-		virtual bool Show(int source, lua_State* L, int maxTime, int quality);
+		virtual bool Supports(int source) const override;
+		virtual bool Show(int source, lua_State* L, int maxTime, int quality) override;
 	};
 }; // namespace Rtt

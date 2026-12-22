@@ -9,68 +9,21 @@
 
 #include "Core/Rtt_Build.h"
 #include "Rtt_LinuxVideoPlayer.h"
-#include "Rtt_Lua.h"
-#include "Rtt_LuaContext.h"
-#include "Display/Rtt_Display.h"
-#include "Display/Rtt_LuaLibDisplay.h"
-#include "Rtt_Runtime.h"
-
-#if (wxUSE_MEDIACTRL == 1)
 
 namespace Rtt
 {
-	LinuxVideoPlayer::LinuxVideoPlayer(const Rtt::ResourceHandle<lua_State> &handle, Rtt_Allocator &allocator, int w, int h)
+	LinuxVideoPlayer::LinuxVideoPlayer(const ResourceHandle<lua_State>& handle)
 		: PlatformVideoPlayer(handle)
-		, fVideoObject(NULL)
 	{
-		Rect bounds;
-		bounds.xMin = 0;
-		bounds.xMax = w;
-		bounds.yMin = 0;
-		bounds.yMax = h;
-		fVideoObject = new LinuxVideoObject(bounds);
-
-		lua_State *L = handle.Dereference();
-		Runtime &runtime = *LuaContext::GetRuntime(L);
-		Display &display = runtime.GetDisplay();
-		int result = LuaLibDisplay::AssignParentAndPushResult(L, display, fVideoObject, NULL);
-		lua_pop(L, result);
-
-		fVideoObject->Initialize();
 	}
 
-	LinuxVideoPlayer::~LinuxVideoPlayer()
+	bool LinuxVideoPlayer::Load(const char* path, bool isRemote)
 	{
-		// fixme add smart-ptr delete fVideoObject;
-	}
-
-	bool LinuxVideoPlayer::Load(const char *path, bool isRemote)
-	{
-		fVideoObject->setBackgroundColor(0, 0, 0, 255); // black
-		fVideoObject->load(path, isRemote);
-		return true;
+		Rtt_LogException("WARNING: media.playVideo() is not supported on this platform.\n");
+		return false;
 	}
 
 	void LinuxVideoPlayer::Play()
 	{
-		// fixme
-		// not needs ?,fAutoPlay = true;
-	}
-
-	void LinuxVideoPlayer::SetProperty(U32 mask, bool newValue)
-	{
-		PlatformVideoPlayer::SetProperty(mask, newValue);
-
-		if (mask & kShowControls)
-		{
-			fVideoObject->showControls(newValue);
-		}
-	}
-
-	void LinuxVideoPlayer::NotificationCallback()
-	{
-		DidDismiss(NULL, NULL);
 	}
 }; // namespace Rtt
-
-#endif

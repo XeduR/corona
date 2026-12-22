@@ -7,164 +7,183 @@
 //
 //////////////////////////////////////////////////////////////////////////////
 
+#include "Core/Rtt_Build.h"
 #include "Rtt_LinuxWebPopup.h"
+#include "Rtt_LinuxApp.h"
+#include "Rtt_LinuxPlatform.h"
+#include "Rtt_LinuxWebBrowser.h"
+#include "Rtt_LinuxWebProcess.h"
 #include "CoronaLua.h"
-//#include "Display\Rtt_Display.h"
-//#include "Interop\UI\RenderSurfaceControl.h"
-//#include "Interop\RuntimeEnvironment.h"
 #include "Rtt_LuaAux.h"
 #include "Rtt_LuaLibSystem.h"
 #include "Rtt_MKeyValueIterable.h"
-#include "Rtt_PlatformPlayer.h"
 #include "Rtt_Runtime.h"
-#include "Rtt_LinuxPlatform.h"
-#include "Rtt_LinuxApp.h"
+
+using namespace std;
 
 namespace Rtt
 {
-	LinuxWebPopup::LinuxWebPopup() //Interop::RuntimeEnvironment& environment)
-		: fWebBrowserPointer(NULL)
+	/// The page of the popup, which is not a part of the project's scene
+	class LinuxWebPopup::Page : public LinuxWebBrowser
+	{
+	public:
+		Page(LinuxWebPopup& popup, LinuxWebProcess& process, const Rect& bounds)
+			: LinuxWebBrowser(process, bounds)
+			, fPopup(&popup)
+		{
+			UpdatePageBounds();
+		}
+
+		/// Hides the page and keeps its events from the popup until it is deleted.
+		void Detach()
+		{
+			fPopup = NULL;
+			app->RemoveDisplayObject(this);
+		}
+
+	protected:
+		virtual void OnNavigating(const string& url) override
+		{
+			if (fPopup)
+			{
+				fPopup->OnNavigating(url);
+			}
+		}
+
+		virtual void OnNavigated(const string& url) override
+		{
+		}
+
+		virtual void OnNavigationFailed(const string& url, const string& message, int code) override
+		{
+			if (fPopup)
+			{
+				fPopup->OnNavigationFailed(url, message, code);
+			}
+		}
+
+		virtual void UpdatePageBounds() override
+		{
+			if (fPopup)
+			{
+				fNativeBounds = ToNativeBounds(fPopup->GetPixelBounds());
+			}
+		}
+
+	private:
+		LinuxWebPopup* fPopup;
+	};
+
+	LinuxWebPopup::LinuxWebPopup(LinuxWebProcess& process)
+		: fProcess(process)
+		, fPage(NULL)
 		, fBaseDirectory(MPlatform::kUnknownDir)
-		, fWasResizeRequested(false)
+		, fIsInListener(false)
+		, fIsCloseRequested(false)
 	{
 	}
 
 	LinuxWebPopup::~LinuxWebPopup()
 	{
-		// If a popup is currently being displayed, then close it now.
 		Close();
 	}
 
-	void LinuxWebPopup::onWebPopupLoadedEvent()
+	Rect LinuxWebPopup::GetPixelBounds()
 	{
+		const Display& display = app->GetRuntime()->GetDisplay();
+		Rect bounds;
+
+		// The scale changes with the size of the window.
+		Preinitialize(display);
+		GetScreenBounds(display, bounds);
+		return bounds;
 	}
 
-	void LinuxWebPopup::onWebPopupNavigatingEvent()
+	void LinuxWebPopup::Show(const MPlatform& platform, const char* url)
 	{
-		//const char *url = e.GetURL().c_str();
-		//eventArg *arg = (eventArg*) e.GetEventUserData();
-
-		//// Relay this event to the popup's Lua listener.
-		//bool wasCloseRequested = !arg->fThiz->ShouldLoadUrl(url);
-
-		//if (wasCloseRequested)
-		//{
-		//	arg->fThiz->Close();
-		//}
-	}
-
-	void LinuxWebPopup::onWebPopupNavigatedEvent()
-	{
-	}
-
-	void LinuxWebPopup::onWebPopupErrorEvent()
-	{
-		//const char *url = e.GetURL().c_str();
-		//eventArg *arg = (eventArg*) e.GetEventUserData();
-
-		//// Relay this event to the popup's Lua listener.
-		//bool wasCloseRequested = !arg->fThiz->DidFailLoadUrl(url, "", 0);
-
-		//if (wasCloseRequested)
-		//{
-		//	arg->fThiz->Close();
-		//}
-	}
-
-	void LinuxWebPopup::Show(const MPlatform &platform, const char *url)
-	{
-		// Create a new web browser control for this popup, if not done already.
-		if (!fWebBrowserPointer)
+		if (!fPage)
 		{
-			// Fetch the bounds of this display object converted from Corona coordinates to native screen coordinates.
-			Runtime* runtimePointer = app->GetRuntime();
-
-			if (!runtimePointer)
-			{
-				return;
-			}
-
-			Rtt::Display &display = runtimePointer->GetDisplay();
-			Rect screenBounds;
-			Preinitialize(display);
-			GetScreenBounds(display, screenBounds);
-
-			//fWebBrowserPointer = wxWebView::New(solarApp, wxID_ANY, "", wxPoint(screenBounds.xMin, screenBounds.yMin), wxSize(screenBounds.Width(), screenBounds.Height()));
-			//fWebBrowserPointer->Bind(wxEVT_WEBVIEW_NAVIGATING, onWebPopupNavigatingEvent, wxID_ANY, wxID_ANY, new eventArg(this));
-			//fWebBrowserPointer->Bind(wxEVT_WEBVIEW_NAVIGATED, onWebPopupNavigatedEvent, wxID_ANY, wxID_ANY, new eventArg(this));
-			//fWebBrowserPointer->Bind(wxEVT_WEBVIEW_LOADED, onWebPopupLoadedEvent, wxID_ANY, wxID_ANY, new eventArg(this));
-			//fWebBrowserPointer->Bind(wxEVT_WEBVIEW_ERROR, onWebPopupErrorEvent, wxID_ANY, wxID_ANY, new eventArg(this));
+			fPage = new Page(*this, fProcess, GetStageBounds());
 		}
 
-		// Navigate to the given URL.
-		std::string updatedUrl;
+		fIsCloseRequested = false;
+		string address = url;
 
 		if (fBaseDirectory != MPlatform::kUnknownDir)
 		{
-			Rtt::String filePath;
-			LinuxPlatform* platform = app->GetPlatform();
-			platform->PathForFile(url, fBaseDirectory, MPlatform::kDefaultPathFlags, filePath);
-
-			if (!filePath.IsEmpty())
-			{
-				updatedUrl = std::string("file://") + filePath.GetString();
-			}
+			address = app->GetPlatform()->GetPagePath(url, fBaseDirectory);
 		}
-		else if (fBaseUrl.size() > 0)
+		else if (!fBaseURL.empty())
 		{
-			updatedUrl = fBaseUrl;
-			auto length = updatedUrl.size();
-
-			if ((updatedUrl[length - 1] != '/') && (updatedUrl[length - 1] != '\\'))
-			{
-				updatedUrl += '/';
-			}
-
-			updatedUrl += url;
+			address = fBaseURL + (fBaseURL.back() == '/' ? "" : "/") + url;
 		}
 
-		if (updatedUrl.size() == 0)
-		{
-			updatedUrl = url;
-		}
-
-	//	fWebBrowserPointer->LoadURL(updatedUrl.c_str());
+		fPage->NavigateTo(address);
 	}
 
 	bool LinuxWebPopup::Close()
 	{
-		// Do not continue if there is no web browser to close.
-		if (fWebBrowserPointer)
+		if (!fPage)
 		{
-			//// Remove event handlers.
-			//fWebBrowserPointer->Unbind(wxEVT_WEBVIEW_NAVIGATING, onWebPopupNavigatingEvent);
-			//fWebBrowserPointer->Unbind(wxEVT_WEBVIEW_NAVIGATED, onWebPopupNavigatedEvent);
-			//fWebBrowserPointer->Unbind(wxEVT_WEBVIEW_LOADED, onWebPopupLoadedEvent);
-			//fWebBrowserPointer->Unbind(wxEVT_WEBVIEW_ERROR, onWebPopupErrorEvent);
-
-			// Release the popup's assigned Lua listener.
-			SetCallback(nullptr);
-
-			// Hide the control since we are not deleting it immediately down below.
-			delete fWebBrowserPointer;
-			fWebBrowserPointer = nullptr;
-			fWasResizeRequested = false;
-			return true;
+			return false;
 		}
-		return false;
+
+		if (fIsInListener)
+		{
+			const bool isOpen = !fIsCloseRequested;
+			fIsCloseRequested = true;
+			return isOpen;
+		}
+
+		SetCallback(NULL);
+
+		if (app->GetNativeFocus() == fPage)
+		{
+			app->SetNativeFocus(NULL);
+		}
+
+		// An event of the page may have led here.
+		fPage->Detach();
+		fProcess.DeleteLater(fPage);
+		fPage = NULL;
+		fIsCloseRequested = false;
+		return true;
+	}
+
+	void LinuxWebPopup::OnNavigating(const string& url)
+	{
+		fIsInListener = true;
+		const bool isKeptOpen = ShouldLoadUrl(url.c_str());
+		fIsInListener = false;
+
+		if (!isKeptOpen || fIsCloseRequested)
+		{
+			Close();
+		}
+	}
+
+	void LinuxWebPopup::OnNavigationFailed(const string& url, const string& message, int code)
+	{
+		fIsInListener = true;
+		const bool isKeptOpen = DidFailLoadUrl(url.c_str(), message.c_str(), code);
+		fIsInListener = false;
+
+		if (!isKeptOpen || fIsCloseRequested)
+		{
+			Close();
+		}
 	}
 
 	void LinuxWebPopup::Reset()
 	{
 	}
 
-	void LinuxWebPopup::SetPostParams(const MKeyValueIterable &params)
+	void LinuxWebPopup::SetPostParams(const MKeyValueIterable& params)
 	{
 	}
 
-	int LinuxWebPopup::ValueForKey(lua_State *L, const char key[]) const
+	int LinuxWebPopup::ValueForKey(lua_State* L, const char key[]) const
 	{
-		// Validate.
 		if (!L || Rtt_StringIsEmpty(key))
 		{
 			return 0;
@@ -178,9 +197,9 @@ namespace Rtt
 			{
 				LuaLibSystem::PushDirectory(L, fBaseDirectory);
 			}
-			else if (fBaseUrl.size() > 0)
+			else if (!fBaseURL.empty())
 			{
-				lua_pushstring(L, fBaseUrl.c_str());
+				lua_pushstring(L, fBaseURL.c_str());
 			}
 			else
 			{
@@ -191,7 +210,7 @@ namespace Rtt
 		{
 			lua_pushboolean(L, 1);
 		}
-		else if (strcmp("autoCancel", key) == 0)
+		else if (Rtt_StringCompare("autoCancel", key) == 0)
 		{
 			lua_pushboolean(L, 0);
 		}
@@ -203,9 +222,8 @@ namespace Rtt
 		return result;
 	}
 
-	bool LinuxWebPopup::SetValueForKey(lua_State *L, const char key[], int valueIndex)
+	bool LinuxWebPopup::SetValueForKey(lua_State* L, const char key[], int valueIndex)
 	{
-		// Validate.
 		if (!L || Rtt_StringIsEmpty(key) || !valueIndex)
 		{
 			return false;
@@ -217,23 +235,24 @@ namespace Rtt
 		{
 			if (lua_isstring(L, valueIndex))
 			{
-				fBaseUrl = lua_tostring(L, valueIndex);
+				fBaseURL = lua_tostring(L, valueIndex);
 				fBaseDirectory = MPlatform::kUnknownDir;
 			}
 			else if (lua_islightuserdata(L, valueIndex))
 			{
 				fBaseDirectory = (MPlatform::Directory)EnumForUserdata(LuaLibSystem::Directories(), lua_touserdata(L, valueIndex), MPlatform::kNumDirs, MPlatform::kUnknownDir);
-				fBaseUrl = "";
+				fBaseURL.clear();
 			}
 		}
-		else if (!Rtt_StringCompare("hasBackground", key) || !Rtt_StringCompare("autoCancel", key))
+		else if (Rtt_StringCompare("hasBackground", key) == 0 || Rtt_StringCompare("autoCancel", key) == 0)
 		{
-			CoronaLuaWarning(L, "Native WebPopups on Windows do not support the \"%s\" option.", key);
+			CoronaLuaWarning(L, "Native WebPopups on Linux do not support the \"%s\" option.", key);
 		}
 		else
 		{
 			result = false;
 		}
+
 		return result;
 	}
 }; // namespace Rtt

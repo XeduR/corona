@@ -7,84 +7,236 @@
 //
 //////////////////////////////////////////////////////////////////////////////
 
-#include "Rtt_LinuxInputDevice.h"
+#include "Core/Rtt_Config.h"
 #include "Rtt_LinuxInputDeviceManager.h"
-#include "Rtt_Event.h"
-#include <stdio.h>
-#include <sys/types.h>
-#include <sys/stat.h>
-#include <fcntl.h>
-#include <unistd.h>
-#include <stdlib.h>
-#include <string.h>
+#include "Rtt_Runtime.h"
+
+using namespace std;
 
 namespace Rtt
 {
-	LinuxInputDeviceManager::LinuxInputDeviceManager(Rtt_Allocator *allocatorPointer)
+	LinuxInputDeviceManager::LinuxInputDeviceManager(Rtt_Allocator* allocatorPointer)
 		: PlatformInputDeviceManager(allocatorPointer)
+		, fIsStarted(false)
+		, fIsMainLoaded(false)
+		, fHasPendingEvents(false)
 	{
 	}
 
 	LinuxInputDeviceManager::~LinuxInputDeviceManager()
 	{
+		if (!fIsStarted)
+		{
+			return;
+		}
+
+		// The base class deletes the devices after SDL has closed the subsystem.
+		for (LinuxInputDevice* device : GetLinuxDevices())
+		{
+			device->Disconnect();
+		}
+
+		SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
 	}
 
-	void LinuxInputDeviceManager::init()
+	void LinuxInputDeviceManager::Start()
 	{
-		registerDevice("/dev/input/js0");
-		registerDevice("/dev/input/js1");
+		// Windows sends the input of a controller to an app in the background too.
+		SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+
+		if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0)
+		{
+			Rtt_LogException("Game controllers are not available: %s\n", SDL_GetError());
+			return;
+		}
+
+		fIsStarted = true;
+		fHasPendingEvents = true;
+
+		for (int index = 0; index < SDL_NumJoysticks(); index++)
+		{
+			AddJoystick(index);
+		}
 	}
 
-	void LinuxInputDeviceManager::registerDevice(const char *dev)
+	bool LinuxInputDeviceManager::OnEvent(const SDL_Event& event, Runtime& runtime)
 	{
-		LinuxInputDevice *devicePointer = static_cast<LinuxInputDevice*>(this->Add(InputDeviceType::kJoystick));
-		devicePointer->init(dev);
+		// The SDL_JoystickID of the device; SDL_JOYDEVICEADDED has an index in its place
+		SDL_JoystickID instanceId = 0;
+
+		switch (event.type)
+		{
+		case SDL_JOYDEVICEADDED:
+		case SDL_JOYDEVICEREMOVED:
+			instanceId = event.jdevice.which;
+			break;
+
+		case SDL_JOYAXISMOTION:
+			instanceId = event.jaxis.which;
+			break;
+
+		case SDL_JOYHATMOTION:
+			instanceId = event.jhat.which;
+			break;
+
+		case SDL_JOYBUTTONDOWN:
+		case SDL_JOYBUTTONUP:
+			instanceId = event.jbutton.which;
+			break;
+
+		case SDL_CONTROLLERAXISMOTION:
+			instanceId = event.caxis.which;
+			break;
+
+		case SDL_CONTROLLERBUTTONDOWN:
+		case SDL_CONTROLLERBUTTONUP:
+			instanceId = event.cbutton.which;
+			break;
+
+		default:
+			return false;
+		}
+
+		if (!fIsStarted)
+		{
+			return true;
+		}
+
+		if (event.type == SDL_JOYDEVICEADDED)
+		{
+			AddJoystick(event.jdevice.which);
+			fHasPendingEvents = true;
+		}
+		else if (LinuxInputDevice* device = FindDevice(instanceId))
+		{
+			if (event.type == SDL_JOYDEVICEREMOVED)
+			{
+				device->Disconnect();
+				fHasPendingEvents = true;
+			}
+			else if (runtime.IsSuspended())
+			{
+				fHasPendingEvents = true;
+			}
+			else if (!fHasPendingEvents)
+			{
+				device->OnEvent(event, runtime);
+			}
+		}
+
+		if (fHasPendingEvents && !runtime.IsSuspended())
+		{
+			Update(runtime);
+		}
+
+		return true;
 	}
 
-	PlatformInputDevice *LinuxInputDeviceManager::CreateUsing(const InputDeviceDescriptor &descriptor)
+	void LinuxInputDeviceManager::Update(Runtime& runtime)
 	{
-		return Rtt_NEW(GetAllocator(), LinuxInputDevice(descriptor));
+		if (!fHasPendingEvents || !fIsMainLoaded)
+		{
+			return;
+		}
+
+		fHasPendingEvents = false;
+
+		for (LinuxInputDevice* device : GetLinuxDevices())
+		{
+			device->ReportStatus(runtime);
+			device->ReportInput(runtime);
+		}
 	}
 
-	LinuxInputDevice *LinuxInputDeviceManager::GetBySerialNumber(const char *sn)
+	LinuxInputDevice* LinuxInputDeviceManager::AddJoystick(int joystickIndex)
 	{
-		if (NULL == sn)
+		const SDL_JoystickID instanceId = SDL_JoystickGetDeviceInstanceID(joystickIndex);
+
+		if (instanceId < 0 || FindDevice(instanceId))
 		{
 			return NULL;
 		}
 
-		const ReadOnlyInputDeviceCollection &collection = GetDevices();
+		SDL_Joystick* joystick = SDL_JoystickOpen(joystickIndex);
+
+		if (!joystick)
+		{
+			Rtt_LogException("Couldn't open a game controller: %s\n", SDL_GetError());
+			return NULL;
+		}
+
+		const InputDeviceType type = LinuxInputDevice::GetTypeOf(joystickIndex);
+		const string hardwareId = LinuxInputDevice::GetHardwareIdOf(joystick);
+		LinuxInputDevice* device = NULL;
+		int sameHardwareCount = 0;
+
+		for (LinuxInputDevice* knownDevice : GetLinuxDevices())
+		{
+			if (knownDevice->GetHardwareId() == hardwareId && knownDevice->GetDescriptor().GetDeviceType().Equals(type))
+			{
+				sameHardwareCount++;
+
+				if (!device && !knownDevice->GetConnectionState().IsConnected())
+				{
+					device = knownDevice;
+				}
+			}
+		}
+
+		string permanentId;
+
+		if (device)
+		{
+			permanentId = device->GetPermanentStringId();
+		}
+		else
+		{
+			device = static_cast<LinuxInputDevice*>(Add(type));
+			permanentId = hardwareId;
+
+			if (sameHardwareCount > 0)
+			{
+				permanentId += "#" + to_string(sameHardwareCount + 1);
+			}
+		}
+
+		device->Connect(joystick, hardwareId, permanentId);
+		return device;
+	}
+
+	vector<LinuxInputDevice*> LinuxInputDeviceManager::GetLinuxDevices() const
+	{
+		const ReadOnlyInputDeviceCollection& collection = GetDevices();
+		vector<LinuxInputDevice*> devices;
 
 		for (int index = 0; index < collection.GetCount(); index++)
 		{
-			LinuxInputDevice* devicePointer = (LinuxInputDevice*)collection.GetByIndex(index);
+			devices.push_back(static_cast<LinuxInputDevice*>(collection.GetByIndex(index)));
+		}
 
-			if (devicePointer != NULL) //fixme && ([devicePointer->fSerialNumber isEqualToString:sn]))
+		return devices;
+	}
+
+	LinuxInputDevice* LinuxInputDeviceManager::FindDevice(SDL_JoystickID instanceId) const
+	{
+		for (LinuxInputDevice* device : GetLinuxDevices())
+		{
+			if (device->IsBoundTo(instanceId))
 			{
-				return devicePointer;
+				return device;
 			}
 		}
 
 		return NULL;
 	}
 
-	void LinuxInputDeviceManager::Destroy(PlatformInputDevice *devicePointer)
+	PlatformInputDevice* LinuxInputDeviceManager::CreateUsing(const InputDeviceDescriptor& descriptor)
 	{
-		Rtt_DELETE(devicePointer);
+		return Rtt_NEW(GetAllocator(), LinuxInputDevice(descriptor));
 	}
 
-	void LinuxInputDeviceManager::dispatchEvents(Runtime *runtime)
+	void LinuxInputDeviceManager::Destroy(PlatformInputDevice* devicePointer)
 	{
-		const ReadOnlyInputDeviceCollection &collection = GetDevices();
-
-		for (int index = 0; index < collection.GetCount(); index++)
-		{
-			LinuxInputDevice *devicePointer = (LinuxInputDevice*)collection.GetByIndex(index);
-
-			if (devicePointer != NULL && devicePointer->GetConnectionState() == InputDeviceConnectionState::kConnected)
-			{
-				devicePointer->dispatchEvents(runtime);
-			}
-		}
+		Rtt_DELETE(devicePointer);
 	}
 }

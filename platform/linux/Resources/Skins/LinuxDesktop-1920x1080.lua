@@ -9,7 +9,7 @@
 
 simulator =
 {
-	device = "desktop-1920x1080",
+	device = "linux-desktop",
 	screenOriginX = 0,
 	screenOriginY = 0,
 	screenWidth = 1920,
@@ -17,6 +17,7 @@ simulator =
 	deviceImage = nil,
 	displayManufacturer = "",
 	displayName = "Linux Desktop",
+	isUprightOrientationPortrait = true,
 	supportsScreenRotation = false,
 	windowTitleBarName = "Desktop 4"
 }

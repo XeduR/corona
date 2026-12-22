@@ -7,164 +7,181 @@
 //
 //////////////////////////////////////////////////////////////////////////////
 
-#include "Core/Rtt_Types.h"
-#include "Core/Rtt_Assert.h"
+#include <algorithm>
+#include <chrono>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <thread>
+
 #include "Corona/CoronaLibrary.h"
 #include "Corona/CoronaLua.h"
-#include "Rtt_LuaContext.h"
-#include "Rtt_Runtime.h"
-#include "Rtt_PlatformNotifier.h"
 #include "NetworkLibrary.h"
+#include "NetworkRequestOperation.h"
 #include "NetworkSupport.h"
+
+namespace Rtt
+{
 
 int luaload_network(lua_State *L);
 
-// This corresponds to the name of the library, e.g. [Lua] require "plugin.library"
-const char NetworkLibrary::kName[] = "plugin.network";
+// ----------------------------------------------------------------------------
 
-// This corresponds to the event name, e.g. [Lua] event.name
-const char NetworkCompletionEvent::kName[] = "networkLibraryEvent";
+static std::vector<NetworkLibrary*> sLibraries;
 
-int NetworkCompletionEvent::Push( lua_State *L ) const
+// The least time that a frame gives to requests with data to move, for apps whose frames leave no time to sleep.
+static const std::chrono::milliseconds kMinTransferTime(3);
+
+// Finds the interface of the default route. Returns false when there is none.
+static bool FindDefaultInterface(std::string& interfaceName)
 {
-	if ( Rtt_VERIFY( VirtualEvent::Push( L ) ) )
+	std::string line;
+
+	std::ifstream routes("/proc/net/route");
+	while (std::getline(routes, line))
 	{
-		// Future phases might relate to "fade"
-//		lua_pushstring( L, "stopped" );
-//		lua_setfield( L, -2, "phase" );
-	}
-	return 1;
-}
-
-// curl callback
-static size_t curlWriteData(void *buffer, size_t size, size_t nmemb, void *arg)
-{
-	membuf* response = (membuf*) arg;
-	response->append(buffer, size * nmemb);
-	return size * nmemb;
-}
-
-void NetworkNotifierTask::operator()( Scheduler & sender )
-{
-	// sanity check
-	if (fRequestParams != NULL && fRequestState != NULL)
-	{
-		int still_running = 0;
-		long status = 0;
-		CURLM* cm = fRequestParams->getMultiCURL();
-		CURL* curl = fRequestParams->getCURL();
-		if (cm && curl) // not cancelled ?
+		std::string name, destination, gateway, flags, references, uses, metric, mask;
+		std::istringstream fields(line);
+		if ((fields >> name >> destination >> gateway >> flags >> references >> uses >> metric >> mask) && destination == "00000000" && mask == "00000000")
 		{
-			curl_multi_perform(cm, &still_running);
-			if (still_running > 0)
-			{
-				return;
-			}
+			interfaceName = name;
+			return true;
+		}
+	}
 
-
-			CURLcode rc = curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
-
-			// It is worth noting that browsers report a status of 0 in case of XMLHttpRequest errors too.
-			if (status != 200)
-			{
-				UTF8String *message = new  UTF8String(curl_easy_strerror(rc));
-				fRequestState->setError(message);
-			}
-
-			// Set responseHeaders
-			fRequestState->setResponseHeaders(fRequestParams->fResponseHeaders.c_str());
-
-			CoronaFileSpec *responseFile = fRequestParams->getResponseFile();
-			if (responseFile != NULL)
-			{
-				if (status == 200)
-				{
-					fRequestState->fResponseBody.bodyType = TYPE_FILE;
-					fRequestState->fResponseBody.bodyFile = new CoronaFileSpec(responseFile);
-					UTF8String responseFileFullPath = responseFile->getFullPath();
-
-					FILE* f = fopen(responseFileFullPath.c_str(), "wb");
-					if (f)
-					{
-						fwrite(fRequestParams->fResponse.data(), 1, fRequestParams->fResponse.size(), f);
-						fclose(f);
-						fRequestState->setBytesEstimated(fRequestParams->fResponse.size());
-						fRequestState->setBytesTransferred(fRequestParams->fResponse.size());
-					}
-				}
-			}
-			else if (fRequestParams->fResponse.size() > 0)
-			{
-				fRequestState->fResponseBody.bodyType = TYPE_BYTES;
-				const uint8_t* buf = (const uint8_t*) fRequestParams->fResponse.data();
-				fRequestState->fResponseBody.bodyBytes = new ByteVector(buf, buf + fRequestParams->fResponse.size());
-				fRequestState->setBytesEstimated(fRequestParams->fResponse.size());
-				fRequestState->setBytesTransferred(fRequestParams->fResponse.size());
-			}
-
-			fRequestState->setStatus(status);
-
-			LuaCallback* func = fRequestParams->getLuaCallback();
-			func->callWithNetworkRequestState(fRequestState);
+	std::ifstream routesIPv6("/proc/net/ipv6_route");
+	while (std::getline(routesIPv6, line))
+	{
+		std::string destination, prefixLength, field, name;
+		std::istringstream fields(line);
+		fields >> destination >> prefixLength;
+		while (fields >> field)
+		{
+			name = field;
 		}
 
-		// delete from queue
-		fNetworkLibrary->fRequests.erase(fRequestParams->getID());
-
-		// delete request
-		fRequestParams = NULL;
-		fRequestState = NULL;
-
-		// delete task fron chain
-		setKeepAlive(false);
+		if (prefixLength == "00" && destination.find_first_not_of('0') == std::string::npos && name != "lo")
+		{
+			interfaceName = name;
+			return true;
+		}
 	}
+
+	return false;
 }
 
 NetworkLibrary::NetworkLibrary()
+	: fSystemEventListener(LUA_REFNIL)
+	, fIsProcessingRequests(false)
 {
-	fSystemEventListener = LUA_REFNIL;
+	sLibraries.push_back(this);
 }
 
 NetworkLibrary::~NetworkLibrary()
 {
+	sLibraries.erase(std::remove(sLibraries.begin(), sLibraries.end(), this), sLibraries.end());
+	AbortAllRequests();
 }
 
-// CoronaRuntimeListener
-void NetworkLibrary::onStarted(lua_State *L)
-{
-}
-
-// CoronaRuntimeListener
-void NetworkLibrary::onSuspended(lua_State *L)
-{
-}
-
-// CoronaRuntimeListener
-void NetworkLibrary::onResumed(lua_State *L)
-{
-}
-
-// CoronaRuntimeListener
 void NetworkLibrary::onExiting(lua_State *L)
 {
 	fSystemEventListener = NetworkLibrary::RemoveSystemEventListener(L, fSystemEventListener);
+	AbortAllRequests();
+}
+
+void NetworkLibrary::ProcessAllRequests()
+{
+	const std::vector<NetworkLibrary*> libraries = sLibraries;
+	for (NetworkLibrary* library : libraries)
+	{
+		library->ProcessRequests();
+	}
+}
+
+void NetworkLibrary::TransferAndSleep(std::chrono::steady_clock::time_point sleepEnd)
+{
+	typedef std::chrono::steady_clock Clock;
+
+	const Clock::time_point transferEnd = std::max(sleepEnd, Clock::now() + kMinTransferTime);
+
+	while (true)
+	{
+		bool hasRequests = false;
+		bool hasMoreData = false;
+		for (NetworkLibrary* library : sLibraries)
+		{
+			hasRequests = hasRequests || !library->fRequests.empty();
+			hasMoreData = library->ContinueTransfers() || hasMoreData;
+		}
+
+		const Clock::time_point currentTime = Clock::now();
+		if (currentTime >= (hasMoreData ? transferEnd : sleepEnd))
+		{
+			return;
+		}
+
+		if (!hasRequests)
+		{
+			std::this_thread::sleep_until(sleepEnd);
+			return;
+		}
+
+		if (!hasMoreData)
+		{
+			std::this_thread::sleep_until(std::min(sleepEnd, currentTime + std::chrono::milliseconds(1)));
+		}
+	}
+}
+
+bool NetworkLibrary::ContinueTransfers()
+{
+	bool hasMoreData = false;
+	for (const smart_ptr<NetworkRequestOperation>& operation : fRequests)
+	{
+		hasMoreData = operation->ContinueTransfer() || hasMoreData;
+	}
+
+	return hasMoreData;
+}
+
+void NetworkLibrary::ProcessRequests()
+{
+	// A listener can start and cancel requests, and can run the main loop.
+	if (fIsProcessingRequests)
+	{
+		return;
+	}
+	fIsProcessingRequests = true;
+
+	const RequestList requests = fRequests;
+	for (const smart_ptr<NetworkRequestOperation>& operation : requests)
+	{
+		operation->Process();
+	}
+
+	fRequests.erase(std::remove_if(fRequests.begin(), fRequests.end(), [](const smart_ptr<NetworkRequestOperation>& operation) { return !operation->IsExecuting(); }), fRequests.end());
+
+	fIsProcessingRequests = false;
+}
+
+void NetworkLibrary::AbortAllRequests()
+{
+	const RequestList requests = fRequests;
+	fRequests.clear();
+
+	for (const smart_ptr<NetworkRequestOperation>& operation : requests)
+	{
+		operation->Cancel();
+	}
 }
 
 int NetworkLibrary::Open(lua_State *L)
 {
-	curl_version_info_data* vinfo = curl_version_info(CURLVERSION_NOW);
-	if (vinfo->features && CURL_VERSION_SSL == 0)
-	{
-		Rtt_LogException("Network plugin: SSL not enabled\n");
-	}
-
 	// Register __gc callback
 	const char kMetatableName[] = __FILE__; // Globally unique string to prevent collision
 	CoronaLuaInitializeGCMetatable(L, kMetatableName, Finalizer);
 
-	// Register the RequestCanceller Lua "class" (metatable)
-	//
-	//		RequestCanceller::registerClassWithLuaState( L );
+	NetworkRequestOperation::RegisterRequestId(L);
 
 	// Functions in library
 	const luaL_Reg kVTable[] =
@@ -208,188 +225,45 @@ NetworkLibrary* NetworkLibrary::ToLibrary(lua_State *L)
 	return library;
 }
 
-int	NetworkLibrary::ValueForKey(lua_State *L)
+// [Lua] network.request( )
+int NetworkLibrary::request(lua_State *L)
 {
-	int result = 0;
+	Self* library = NetworkLibrary::ToLibrary(L);
 
-	const char *key = lua_tostring(L, 2);
-	if (key)
+	smart_ptr<NetworkRequestParameters> parameters = new NetworkRequestParameters(L);
+	if (!parameters->isValid())
 	{
-		// if ( 0 == strcmp( key, "propertyName" ) )
+		return 0;
 	}
 
-	return result;
-}
+	smart_ptr<NetworkRequestOperation> operation = new NetworkRequestOperation(parameters);
+	library->fRequests.push_back(operation);
+	operation->Start();
 
-// static [Lua] network.request( )
-int	NetworkLibrary::request(lua_State *L)
-{
-	Self* thiz = NetworkLibrary::ToLibrary(L);
-	return thiz->sendRequest(L);
-}
-
-size_t curlHeaderCallback(char *buffer, size_t size, size_t nitems, void *userdata) {
-	size_t totalSize = size * nitems;
-
-	UTF8String *headers = static_cast<UTF8String *>(userdata);
-	headers->append(buffer, totalSize);
-
-	return totalSize;
-}
-
-int	NetworkLibrary::sendRequest(lua_State *L)
-{
-	smart_ptr<NetworkRequestParameters> requestParams = new NetworkRequestParameters(L);
-	if (requestParams->isValid())
-	{
-		const std::string& url = requestParams->getRequestUrl();
-
-		CURLM* curlMulti = curl_multi_init();
-		CURL* curl = curl_easy_init();
-		curl_multi_add_handle(curlMulti, curl);
-
-		requestParams->setCURL(curlMulti, curl);
-		// const std::string& method = requestParams->getRequestMethod();
-
-		CURLcode rc;
-		const Body* body = requestParams->getRequestBody();
-		std::string fileSize = "";
-		switch (body->bodyType)
-		{
-			case TYPE_STRING:
-			{
-				Rtt_ASSERT(body->bodyString);
-				UTF8String postParams = *body->bodyString;
-				const char* buf = (const char*)body->bodyString->c_str();
-				rc = curl_easy_setopt(curl, CURLOPT_POSTFIELDS, buf);
-				break;
-			}
-			case TYPE_BYTES:
-			{
-				Rtt_ASSERT(body->bodyBytes);
-				unsigned char* buf = &body->bodyBytes->operator[](0);
-				long buflen = body->bodyBytes->size();
-				rc = curl_easy_setopt(curl, CURLOPT_POSTFIELDS, buf);
-				rc = curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, buflen);
-				break;
-			}
-			case TYPE_FILE:
-			{
-				Rtt_ASSERT(body->bodyFile);
-				FILE *uploadFile = fopen(body->bodyFile->getFullPath().c_str(), "rb");
-				if (uploadFile == NULL) {
-					break;
-				}
-				// Record the file handle, to be cleaned up together with curl.
-				requestParams->setFileHandle(uploadFile);
-				rc = curl_easy_setopt(curl, CURLOPT_READDATA, uploadFile);
-				// Get and set the file size.
-				long size = fseek(uploadFile, 0, SEEK_END) ? -1 : ftell(uploadFile);
-				fseek(uploadFile, 0, SEEK_SET);
-				rc = curl_easy_setopt(curl, CURLOPT_INFILESIZE_LARGE, (curl_off_t)size);
-				fileSize = "Content-Length: " + std::to_string(size);
-				// Set the POST request.
-				rc = curl_easy_setopt(curl, CURLOPT_POST, 1L);
-				break;
-			}
-			case TYPE_NONE:
-				break;
-
-			default:
-				Rtt_ASSERT(0 && "todo");
-				break;
-		}
-
-		StringMap* hd = requestParams->getRequestHeaders();
-		if (hd && hd->size() > 0)
-		{
-			struct curl_slist* headers = NULL; // init to NULL is important
-			StringMap::iterator iter;
-			for (iter = hd->begin(); iter != hd->end(); iter++)
-			{
-				UTF8String key = (*iter).first;
-				UTF8String value = (*iter).second;
-				UTF8String requestHeaders = key + ": " + value;
-				headers = curl_slist_append(headers, requestHeaders.c_str());
-			}
-			// Set the size of the file to be uploaded.
-			if (!fileSize.empty()) {
-				curl_slist_append(headers, fileSize.c_str());
-			}
-			rc = curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-		} else {
-			// Set the size of the file to be uploaded.
-			if (!fileSize.empty()) {
-				rc = curl_easy_setopt(curl, CURLOPT_HTTPHEADER, curl_slist_append(NULL, fileSize.c_str()));
-			}
-		}
-
-		rc = curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
-
-		// tell libcurl to follow redirection
-		rc = curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-
-		rc = curl_easy_setopt(curl, CURLOPT_VERBOSE, 0L);
-
-		// Set the callback function for response headers.
-		rc = curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, curlHeaderCallback);
-		rc = curl_easy_setopt(curl, CURLOPT_HEADERDATA, &requestParams->fResponseHeaders);
-
-		rc = curl_easy_setopt(curl, CURLOPT_WRITEDATA, &requestParams->fResponse);
-		rc = curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curlWriteData);
-		rc = curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
-		rc = curl_easy_setopt(curl, CURLOPT_TIMEOUT, requestParams->getTimeout());
-
-		long status = 0;
-		smart_ptr<NetworkRequestState> requestState = new NetworkRequestState();
-		requestState->fResponseBody.bodyType = TYPE_NONE;
-		requestState->fResponseBody.bodyBytes = NULL;
-		requestState->setURL(requestParams->getRequestUrl());
-		requestState->setStatus(status);
-		requestState->setPhase("ended");
-		requestState->setBytesEstimated(requestParams->fResponse.size());
-		requestState->setBytesTransferred(requestParams->fResponse.size());
-		int still_running = 0;
-		CURLM* cm = requestParams->getMultiCURL();
-		curl_multi_perform(cm, &still_running);
-
-		// onEnterFrame
-		Runtime* runtime = LuaContext::GetRuntime(L);
-		NetworkNotifierTask* task = Rtt_NEW(runtime->Allocator(), NetworkNotifierTask(requestParams, requestState, this));
-		runtime->GetScheduler().Append( task );
-
-		fRequests[requestParams->getID()] = requestParams;
-		lua_pushnumber(L, requestParams->getID());
-
-		return 1; // pushed values
-	}
-	return 0;
+	return operation->PushRequestId(L);
 }
 
 // [Lua] network.cancel( )
-int	NetworkLibrary::cancel(lua_State *L)
+int NetworkLibrary::cancel(lua_State *L)
 {
-	Self* thiz = NetworkLibrary::ToLibrary(L);
-	bool rc = false;
-	unsigned int requestID = lua_tonumber(L, 1);
-	auto it = thiz->fRequests.find(requestID);
-	if (it != thiz->fRequests.end())
+	NetworkRequestOperation* operation = NetworkRequestOperation::ToOperation(L, 1);
+	if (!operation)
 	{
-		NetworkRequestParameters* requestParams = it->second;
-		rc = true;
-		requestParams->cancel();
-		thiz->fRequests.erase(it);
+		paramValidationFailure(L, "network.cancel() expects a requestId returned from a call to network.request()");
+		return 0;
 	}
-	lua_pushboolean(L, rc);
+
+	operation->Cancel();
+	lua_pushboolean(L, true);
 	return 1;
 }
 
 // [Lua] network.getConnectionStatus( )
 int NetworkLibrary::getConnectionStatus(lua_State *L)
 {
-	//		DWORD connectionFlags = WinInetConnectivity::getConnectedState();
-	bool isMobile = false; // fixme, (connectionFlags & INET_CONNECTION_MODEM) != 0;
-	bool isConnected = true; // fixme, isMobile || ((connectionFlags & INET_CONNECTION_LAN) != 0);
+	std::string interfaceName;
+	const bool isConnected = FindDefaultInterface(interfaceName);
+	const bool isMobile = isConnected && (interfaceName.compare(0, 2, "ww") == 0 || interfaceName.compare(0, 3, "ppp") == 0);
 
 	lua_createtable(L, 0, 2);
 	int luaTableStackIndex = lua_gettop(L);
@@ -414,19 +288,7 @@ int NetworkLibrary::ProcessSystemEvent(lua_State *luaState)
 	const char *eventType = lua_tostring(luaState, -1);
 	lua_pop(luaState, 1);
 
-	if (0 == strcmp("applicationStart", eventType))
-	{
-		networkLibrary->onStarted(luaState);
-	}
-	else if (0 == strcmp("applicationSuspend", eventType))
-	{
-		networkLibrary->onSuspended(luaState);
-	}
-	else if (0 == strcmp("applicationResume", eventType))
-	{
-		networkLibrary->onResumed(luaState);
-	}
-	else if (0 == strcmp("applicationExit", eventType))
+	if (eventType && 0 == strcmp("applicationExit", eventType))
 	{
 		networkLibrary->onExiting(luaState);
 	}
@@ -508,7 +370,7 @@ int NetworkLibrary::RemoveSystemEventListener(lua_State *L, int systemEventListe
 
 // ----------------------------------------------------------------------------
 
-}// namespace Corona
+} // namespace Rtt
 
 // ----------------------------------------------------------------------------
 

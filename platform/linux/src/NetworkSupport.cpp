@@ -7,6 +7,7 @@
 //
 //////////////////////////////////////////////////////////////////////////////
 
+#include <chrono>
 #include <stdio.h>
 #include <stdarg.h>
 #include <sys/stat.h>
@@ -15,6 +16,8 @@
 
 #include "Corona/CoronaLog.h"
 #include "NetworkSupport.h"
+#include "NetworkRequestOperation.h"
+#include "Rtt_LinuxCharsetTranscoder.h"
 #include "Core/Rtt_Assert.h"
 
 #ifdef _WIN32
@@ -27,7 +30,7 @@
 #define strcmpi strcasecmp
 #endif
 
-bool startsWith( const char * haystack, char * needle )
+static bool startsWith( const char * haystack, const char * needle )
 {
 	if (!needle || !haystack)
 		return false;
@@ -40,7 +43,7 @@ bool startsWith( const char * haystack, char * needle )
 	return strncasecmp( haystack, needle, lenNeedle ) == 0;
 }
 
-bool endsWith( const char * haystack, char * needle )
+static bool endsWith( const char * haystack, const char * needle )
 {
 	if (!needle || !haystack)
 		return false;
@@ -57,7 +60,7 @@ bool endsWith( const char * haystack, char * needle )
 char *trimWhitespace( char * str )
 {
 	// Trim leading space
-	while(isspace(*str))
+	while(isspace((unsigned char)*str))
 	{
 		str++;
 	}
@@ -67,7 +70,7 @@ char *trimWhitespace( char * str )
 
 	// Trim trailing space
 	char *end = str + strlen(str) - 1;
-	while(end > str && isspace(*end))
+	while(end > str && isspace((unsigned char)*end))
 	{
 		end--;
 	}
@@ -80,13 +83,6 @@ char *trimWhitespace( char * str )
 
 char * getContentTypeEncoding( const char *contentTypeHeader )
 {
-	char *ct = getContentType(contentTypeHeader);
-	if (ct)
-	{
-//		printf("Parsed Content-Type: %s", ct);
-	}
-	delete [] ct;
-
 	char *charset = NULL;
 	if ( NULL != contentTypeHeader )
 	{
@@ -98,12 +94,17 @@ char * getContentTypeEncoding( const char *contentTypeHeader )
 		while (value)
 		{
 			value = trimWhitespace(value);
-			if ( startsWith(value, (char *)charsetPrefix) )
+			if ( startsWith(value, charsetPrefix) )
 			{
 				if ( strlen(value) > strlen(charsetPrefix) )
 				{
-					charset = strdup(value + strlen(charsetPrefix));
-//					printf("Explicit charset was found in content type, was: %s", charset);
+					const std::string name = value + strlen(charsetPrefix);
+					const size_t begin = name.find_first_not_of("\"'");
+					const size_t end = name.find_last_not_of("\"'");
+					if (begin != std::string::npos)
+					{
+						charset = strdup(name.substr(begin, end - begin + 1).c_str());
+					}
 				}
 				value = NULL;
 			}
@@ -204,6 +205,117 @@ char * getContentType( const char *contentTypeHeader )
 }
 
 
+bool isContentTypeXML( const char *contentType )
+{
+	return (
+		startsWith(contentType, "text/xml") ||
+		startsWith(contentType, "application/xml") ||
+		startsWith(contentType, "application/xhtml") ||
+		(startsWith(contentType, "application/") && endsWith(contentType, "+xml")) // application/rss+xml, many others
+		);
+}
+
+bool isContentTypeHTML( const char *contentType )
+{
+	return (
+		startsWith(contentType, "text/html") ||
+		startsWith(contentType, "application/xhtml")
+		);
+}
+
+bool isContentTypeText( const char *contentType )
+{
+	// Text types, use utf-8 to decode if no encoding specified
+	//
+	return (
+		isContentTypeXML(contentType) ||
+		isContentTypeHTML(contentType) ||
+		startsWith(contentType, "text/") ||
+		startsWith(contentType, "application/json") ||
+		startsWith(contentType, "application/javascript") ||
+		startsWith(contentType, "application/x-javascript") ||
+		startsWith(contentType, "application/ecmascript") ||
+		startsWith(contentType, "application/x-www-form-urlencoded")
+		);
+}
+
+// Returns the value of the attribute up to its closing quote or the next separator, or an empty string.
+static UTF8String getAttributeValue( const UTF8String& tag, const char *attribute, bool isQuoted )
+{
+	size_t begin = tag.find(attribute);
+	if (begin == UTF8String::npos)
+	{
+		return "";
+	}
+
+	begin += strlen(attribute);
+	const bool hasQuote = begin < tag.size() && (tag[begin] == '"' || tag[begin] == '\'');
+	if (hasQuote != isQuoted)
+	{
+		return "";
+	}
+
+	begin += hasQuote ? 1 : 0;
+	const size_t end = tag.find_first_of(isQuoted ? "\"'" : " ;\"'", begin);
+	return end == UTF8String::npos ? "" : tag.substr(begin, end - begin);
+}
+
+// Finds the encoding in a tag of the content. When a header name is given, only a tag that stands for that HTTP header counts.
+static UTF8String getEncodingFromTags( const UTF8String& content, const char *tagStart, const char *tagEnd, const char *attribute, const char *header )
+{
+	size_t begin = content.find(tagStart);
+	while (begin != UTF8String::npos)
+	{
+		begin += strlen(tagStart);
+		const size_t end = content.find(tagEnd, begin);
+		if (end == UTF8String::npos)
+		{
+			break;
+		}
+
+		UTF8String tag = content.substr(begin, end - begin);
+		for (size_t i = 0; i < tag.size(); i++)
+		{
+			tag[i] = (char)tolower((unsigned char)tag[i]);
+		}
+
+		if (!header || (tag.find("http-equiv") != UTF8String::npos && tag.find(header) != UTF8String::npos))
+		{
+			const UTF8String encoding = getAttributeValue(tag, attribute, header == NULL);
+			if (!encoding.empty())
+			{
+				return encoding;
+			}
+		}
+
+		begin = content.find(tagStart, end);
+	}
+
+	return "";
+}
+
+// An XHTML document is both XML and HTML, and its XML encoding comes first.
+UTF8String getEncodingFromContent( const char *contentType, const UTF8String& content )
+{
+	UTF8String encoding;
+
+	if (isContentTypeXML(contentType))
+	{
+		encoding = getEncodingFromTags(content, "<?xml ", "?>", "encoding=", NULL);
+	}
+
+	if (encoding.empty() && isContentTypeHTML(contentType))
+	{
+		encoding = getEncodingFromTags(content, "<meta ", ">", "charset=", NULL);
+		if (encoding.empty())
+		{
+			encoding = getEncodingFromTags(content, "<meta ", ">", "charset=", "content-type");
+		}
+	}
+
+	return encoding;
+}
+
 bool isudatatype(lua_State *L, int idx, const char *name)
 {
 	// returns true if a userdata is of a certain type
@@ -222,20 +334,37 @@ void NetworkRequestState::setBytesTransferred( long long nBytesTransferred )
 	fBytesTransferred = nBytesTransferred;
 }
 
-NetworkRequestState::NetworkRequestState()
-	: fStatus(-1)
+void NetworkRequestState::incrementBytesTransferred( long long newBytesTransferred )
+{
+	fBytesTransferred += newBytesTransferred;
+}
+
+NetworkRequestState::NetworkRequestState( NetworkRequestOperation* operation, const UTF8String& url, bool isDebug )
+	: fRequestURL(url)
+	, fStatus(-1)
 	, fIsError(false)
+	, fPhase("began")
 	, fResponseType("text")
 	, fBytesEstimated(0)
 	, fBytesTransferred(0)
-	, fRequestID(0)
+	, fOperation(operation)
 {
+	fResponseBody.bodyType = TYPE_NONE;
+	fResponseBody.bodyString = NULL;
+
+	if (isDebug)
+	{
+		fDebugValues["isDebug"] = "true";
+	}
 }
 
 NetworkRequestState::~NetworkRequestState( )
 {
-	// Clean up response body...
-	//
+	clearResponseBody();
+}
+
+void NetworkRequestState::clearResponseBody( )
+{
 	switch (fResponseBody.bodyType)
 	{
 		case TYPE_STRING:
@@ -261,7 +390,36 @@ NetworkRequestState::~NetworkRequestState( )
 			fResponseBody.bodyType = TYPE_NONE;
 		}
 		break;
+
+		case TYPE_NONE:
+			break;
 	}
+}
+
+void NetworkRequestState::setDebugValue( const char *debugKey, const UTF8String& debugValue )
+{
+	if (!fDebugValues.empty())
+	{
+		fDebugValues[debugKey] = debugValue;
+	}
+}
+
+Body* NetworkRequestState::getResponseBody( )
+{
+	return &fResponseBody;
+}
+
+UTF8String NetworkRequestState::getResponseHeaderValue( const char *headerKey )
+{
+	for (StringMap::iterator iter = fResponseHeaders.begin(); iter != fResponseHeaders.end(); iter++)
+	{
+		if (strcmpi(iter->first.c_str(), headerKey) == 0)
+		{
+			return iter->second;
+		}
+	}
+
+	return "";
 }
 
 void NetworkRequestState::setError( UTF8String *message )
@@ -270,6 +428,7 @@ void NetworkRequestState::setError( UTF8String *message )
 
 	if (message)
 	{
+		clearResponseBody();
 		fResponseBody.bodyType = TYPE_STRING;
 		fResponseBody.bodyString = message;
 	}
@@ -288,6 +447,12 @@ void NetworkRequestState::setResponseHeaders( const char *headers )
 	{
 		char *value = NULL;
 		char *key = strtok_r(header, ":", &value);
+		if (NULL == key)
+		{
+			// The line has nothing but colons.
+			header = strtok_r(NULL, headerDelims, &nextHeader);
+			continue;
+		}
 
 		if (NULL != value)
 		{
@@ -380,7 +545,7 @@ int NetworkRequestState::pushToLuaState( lua_State *luaState )
 		{
 			case TYPE_STRING:
 			{
-				lua_pushstring( luaState, fResponseBody.bodyString->c_str() );
+				lua_pushlstring( luaState, fResponseBody.bodyString->data(), fResponseBody.bodyString->size() );
 			}
 			break;
 
@@ -426,6 +591,10 @@ int NetworkRequestState::pushToLuaState( lua_State *luaState )
 
 	lua_pushstring( luaState, fRequestURL.c_str() );
 	lua_setfield( luaState, luaTableStackIndex, "url" );
+	nPushed++;
+
+	fOperation->PushRequestId( luaState );
+	lua_setfield( luaState, luaTableStackIndex, "requestId" );
 	nPushed++;
 
 	lua_pushnumber( luaState, (lua_Number)fBytesTransferred );
@@ -496,31 +665,15 @@ bool LuaCallback::callWithNetworkRequestState( NetworkRequestState *networkReque
 {
 	if ( NULL == fLuaReference )
 	{
-//		printf("Attempt to post call to callback after it was unregistered");
 		return false;
 	}
 
-	// We call the callback conditionally based on the following:
+	// We don't send multiple notifications of the same type (phase) within a certain interval, in order to avoid
+	// overrunning the listener.
 	//
-
-	// Rule 1: We don't send notifications if the request has been cancelled.
-	//
-	//   Note: In practice, the request cancel is immediate and we never see this case,
-	//         but we'll leave this in just in case it is possible with specific timing...
-	//
-//	if ( networkRequestState->getRequestCanceller()->isCancelled() )
-//	{
-//		printf("Attempt to post call to callback after cancelling, ignoring");
-//		return false; // We did not post the callback
-//	}
-
-	// Rule 2: We don't send multiple notifications of the same type (phase) within a certain
-	//         interval, in order to avoid overrunning the listener.
-	//
-	uint64_t currentTime = fLastNotificationTime + fMinNotificationIntervalMs; // fixme Rtt::get_ticks();
-	if (networkRequestState->getPhase() == fLastNotificationPhase &&  (currentTime < fLastNotificationTime + fMinNotificationIntervalMs))
+	const uint64_t currentTime = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+	if (networkRequestState->getPhase() == fLastNotificationPhase && currentTime < fLastNotificationTime + fMinNotificationIntervalMs)
 	{
-		printf("Attempt to post call to callback for phase \"%s\" within notification interval, ignoring", networkRequestState->getPhase());
 		return false; // We did not post the callback
 	}
 	else
@@ -548,10 +701,6 @@ void LuaCallback::unregister()
 
 NetworkRequestParameters::NetworkRequestParameters( lua_State *luaState)
 {
-	static unsigned int sID = 0;
-	fID = sID++;
-
-	fL = luaState;
 	fIsValid = false;
 
 	bool isInvalid = false;
@@ -565,9 +714,6 @@ NetworkRequestParameters::NetworkRequestParameters( lua_State *luaState)
 	fRequestBodySize = 0;
 	fResponseFile = NULL;
 	fLuaCallback = NULL;
-    fFileHandle = NULL;
-	fCURL = NULL;
-	fMultiCURL = NULL;
 
 	int arg = 1;
 	// First argument - url (required)
@@ -693,21 +839,19 @@ NetworkRequestParameters::NetworkRequestParameters( lua_State *luaState)
 
 						if (!value.empty())
 						{
-//							printf("Header - %s: %s", keyName, value.c_str());
 
 							if ( strcmpi( "Content-Type", keyName ) == 0 )
 							{
-//								printf("Processing Content-Type request header");
 								wasRequestContentTypePresent = true;
 
 								char * ctCharset = getContentTypeEncoding( value.c_str() );
 								if ( NULL != ctCharset )
 								{
-//vv									if ( ! CharsetTranscoder::isSupportedEncoding( ctCharset ) )
-//									{
-//										paramValidationFailure( luaState, "'header' value for Content-Type header contained an unsupported character encoding: %s", ctCharset );
-//										isInvalid = true;
-//									}
+									if ( ! Rtt::LinuxCharsetTranscoder::IsSupported( ctCharset ) )
+									{
+										paramValidationFailure( luaState, "'header' value for Content-Type header contained an unsupported character encoding: %s", ctCharset );
+										isInvalid = true;
+									}
 
 									free(ctCharset);
 								}
@@ -778,7 +922,6 @@ NetworkRequestParameters::NetworkRequestParameters( lua_State *luaState)
 					{
 						if (fIsBodyTypeText)
 						{
-//							printf("Request body from String (text)");
 							const char* requestValue = lua_tostring( luaState, -1);
 							fRequestBody.bodyType = TYPE_STRING;
 							fRequestBody.bodyString = new UTF8String( requestValue );
@@ -792,12 +935,11 @@ NetworkRequestParameters::NetworkRequestParameters( lua_State *luaState)
 						}
 						else
 						{
-//							printf("Request body from String (binary)");
 							size_t dataSize;
 							const char* requestValue = lua_tolstring( luaState, -1, &dataSize );
 							fRequestBody.bodyType = TYPE_BYTES;
 							fRequestBody.bodyBytes = new ByteVector( dataSize );
-							memcpy(&fRequestBody.bodyBytes->at(0), requestValue, dataSize);
+							memcpy(fRequestBody.bodyBytes->data(), requestValue, dataSize);
 							fRequestBodySize = dataSize;
 
 							if (!wasRequestContentTypePresent)
@@ -848,20 +990,17 @@ NetworkRequestParameters::NetworkRequestParameters( lua_State *luaState)
 							const char *path = lua_tostring( luaState, -2 );
 							lua_pop( luaState, 2 ); // Pop results
 
-//							printf("body pathForFile from LUA: %s, isResourceFile: %s", path, isResourceFile ? "true" : "false");
 
 							fRequestBody.bodyType = TYPE_FILE;
 							fRequestBody.bodyFile = new CoronaFileSpec(filename, baseDirectory, path, isResourceFile);
 
 							// Determine file size
 							//
-							Rtt_ASSERT(0 && "todo");
-							//struct _stat64 buf;
-							//if (_stati64(fRequestBody.bodyFile->getFullPath().c_str(), &buf) == 0)
-							//	{
-							//		fRequestBodySize = buf.st_size;
-							//		printf("Size of body file is: %li", fRequestBodySize);
-							//	}
+							struct stat fileInfo;
+							if (stat(fRequestBody.bodyFile->getFullPath().c_str(), &fileInfo) == 0)
+							{
+								fRequestBodySize = fileInfo.st_size;
+							}
 						}
 						else
 						{
@@ -901,7 +1040,6 @@ NetworkRequestParameters::NetworkRequestParameters( lua_State *luaState)
 						isInvalid = true;
 					}
 
-//					printf("Progress: %s", getProgressDirectionName(fProgressDirection) );
 				}
 				else
 				{
@@ -949,7 +1087,6 @@ NetworkRequestParameters::NetworkRequestParameters( lua_State *luaState)
 						const char *path = lua_tostring( luaState, -2 );
 						lua_pop( luaState, 2 ); // Pop results
 
-//						printf("response pathForFile from LUA: %s, isResourceFile: %s", path, isResourceFile ? "true" : "false");
 
 						fResponseFile = new CoronaFileSpec(filename, baseDirectory, path, isResourceFile);
 					}
@@ -973,7 +1110,6 @@ NetworkRequestParameters::NetworkRequestParameters( lua_State *luaState)
 				if ( LUA_TNUMBER == lua_type( luaState, -1 ) )
 				{
 					fTimeout = (int)lua_tonumber( luaState, -1 );
-//					printf("Request timeout provided, was: %i", fTimeout);
 				}
 				else
 				{
@@ -1015,28 +1151,8 @@ NetworkRequestParameters::NetworkRequestParameters( lua_State *luaState)
 	fIsValid = !isInvalid;
 }
 
-void NetworkRequestParameters::cancel()
-{
-	if (fCURL != 0 && fMultiCURL != NULL)
-	{
-		curl_multi_remove_handle(fMultiCURL, fCURL);
-		curl_easy_cleanup(fCURL);
-		curl_multi_cleanup(fMultiCURL);
-
-        if (fFileHandle != NULL) {
-            fclose(fFileHandle);
-        }
-
-		// to prevent multiple calls
-		fMultiCURL = NULL;
-		fCURL = NULL;
-        fFileHandle = NULL;
-	}
-}
-
 NetworkRequestParameters::~NetworkRequestParameters()
 {
-	cancel();
 	switch (fRequestBody.bodyType)
 	{
 		case TYPE_STRING:
@@ -1084,25 +1200,6 @@ UTF8String NetworkRequestParameters::getRequestMethod( )
 ProgressDirection NetworkRequestParameters::getProgressDirection( )
 {
 	return fProgressDirection;
-}
-
-UTF8String NetworkRequestParameters::getRequestHeaderString( )
-{
-	UTF8String requestHeaders;
-
-	StringMap::iterator iter;
-	for (iter = fRequestHeaders.begin(); iter != fRequestHeaders.end(); iter++)
-	{
-		if (requestHeaders.size() > 0)
-		{
-			requestHeaders += "|"; // it was used '|' instead of "\r\n" because JS codepage differs from C++ codepage
-		}
-
-		UTF8String key = (*iter).first;
-		UTF8String value = (*iter).second;
-		requestHeaders += key + ": " + value;
-	}
-	return requestHeaders;
 }
 
 StringMap* NetworkRequestParameters::getRequestHeaders( )
@@ -1153,10 +1250,10 @@ LuaCallback* NetworkRequestParameters::getLuaCallback( )
 	return fLuaCallback;
 }
 
-//bool NetworkRequestParameters::isprintf( )
-//{
-//	return fIsDebug;
-//}
+bool NetworkRequestParameters::isDebug( )
+{
+	return fIsDebug;
+}
 
 bool NetworkRequestParameters::getHandleRedirects( )
 {

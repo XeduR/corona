@@ -21,6 +21,7 @@ file(COPY "${CORONA_ROOT}/platform/resources/json.lua" DESTINATION ${RESOURCES} 
 file(COPY "${CORONA_ROOT}/platform/resources/dkjson.lua" DESTINATION ${RESOURCES} FILE_PERMISSIONS OWNER_WRITE OWNER_READ GROUP_READ WORLD_READ)
 file(COPY "${CORONA_ROOT}/platform/resources/CoronaPListSupport.lua" DESTINATION ${RESOURCES} FILE_PERMISSIONS OWNER_WRITE OWNER_READ GROUP_READ WORLD_READ)
 file(COPY "${CORONA_ROOT}/platform/resources/AppSettings.lua" DESTINATION ${RESOURCES} FILE_PERMISSIONS OWNER_WRITE OWNER_READ GROUP_READ WORLD_READ)
+file(COPY "${CORONA_ROOT}/platform/resources/AndroidValidation.lua" DESTINATION ${RESOURCES} FILE_PERMISSIONS OWNER_WRITE OWNER_READ GROUP_READ WORLD_READ)
 
 file(COPY "${CORONA_ROOT}/platform/android/create_build_properties.lua" DESTINATION ${RESOURCES} FILE_PERMISSIONS OWNER_WRITE OWNER_READ GROUP_READ WORLD_READ)
 file(COPY "${CORONA_ROOT}/platform/android/resources/build.xml" DESTINATION ${RESOURCES} FILE_PERMISSIONS OWNER_WRITE OWNER_READ GROUP_READ WORLD_READ)
@@ -40,6 +41,12 @@ file(COPY "${CORONA_ROOT}/platform/linux/Resources/Skins" DESTINATION ${RESOURCE
 file(MAKE_DIRECTORY "${RESOURCES}/Native/plugins")
 file(COPY "${CORONA_ROOT}/plugins/licensing-google" DESTINATION ${RESOURCES}/Native/plugins)
 
+# Lua modules the Android template loads while it builds an app
+file(MAKE_DIRECTORY "${RESOURCES}/Native/Corona/shared/resource")
+foreach(luaModule json.lua dkjson.lua)
+  file(COPY "${CORONA_ROOT}/platform/resources/${luaModule}" DESTINATION "${RESOURCES}/Native/Corona/shared/resource" FILE_PERMISSIONS OWNER_WRITE OWNER_READ GROUP_READ WORLD_READ)
+endforeach()
+
 # copy bin/shared
 file(COPY "${CORONA_ROOT}/bin/shared" DESTINATION ${RESOURCES})
 
@@ -54,21 +61,43 @@ file(COPY "${CORONA_ROOT}/simulator-extensions/welcomescreen" DESTINATION ${RESO
 file(REMOVE_RECURSE ${RESOURCES}/homescreen) 
 file(RENAME ${RESOURCES}/welcomescreen ${RESOURCES}/homescreen)
 
+# shown while no project is open and there is no homescreen
+file(COPY "${CORONA_ROOT}/platform/linux/Resources/blankscreen" DESTINATION ${RESOURCES})
+
 # icon
 file(COPY "${CORONA_ROOT}/platform/linux/snapcraft/snap/gui/solar2d.png" DESTINATION ${RESOURCES}) 
 
+# icons of the sample projects
+file(GLOB SAMPLE_ICONS "${CORONA_ROOT}/platform/windows/Corona.Simulator/res/example*.ico")
+file(COPY ${SAMPLE_ICONS} DESTINATION "${RESOURCES}/SampleIcons")
 
 # resource from different artifacts
 if(EXISTS "${CORONA_ROOT}/docs/SampleCode")
-  file(COPY "${CORONA_ROOT}/docs/SampleCode" DESTINATION "${RESOURCES}/SampleCode")
+  file(COPY "${CORONA_ROOT}/docs/SampleCode" DESTINATION ${RESOURCES})
 endif()
 
-if(EXISTS "${CORONA_ROOT}/CoronaEnterprise/Corona/android/resource/android-template.zip")
+if(EXISTS "${CORONA_ROOT}/CoronaEnterprise/Corona/android/resource/android-template.zip" AND EXISTS "${CORONA_ROOT}/CoronaEnterprise/Corona/android/lib/gradle/Corona.aar")
   file(MAKE_DIRECTORY "${RESOURCES}/Native/Corona")
   file(COPY "${CORONA_ROOT}/CoronaEnterprise/Corona/android" DESTINATION "${RESOURCES}/Native/Corona")
 endif()
 
-file(COPY "${CORONA_ROOT}/platform/resources/webtemplate.zip" DESTINATION "${RESOURCES}")
+# template of HTML5 apps
+include("${CORONA_ROOT}/platform/linux/CMakeWebTemplate.cmake")
+
+add_custom_target(webtemplate ALL
+  COMMAND ${CMAKE_COMMAND} "-DCORONA_ROOT=${CORONA_ROOT}" "-DRESOURCES=${RESOURCES}" -P "${CORONA_ROOT}/platform/linux/CMakeWebTemplate.cmake"
+  VERBATIM)
+add_dependencies(Solar2DSimulator webtemplate)
+add_dependencies(Solar2DBuilder webtemplate)
+
+# template of Windows apps
+include("${CORONA_ROOT}/platform/linux/CMakeWin32Template.cmake")
+
+add_custom_target(win32template ALL
+  COMMAND ${CMAKE_COMMAND} "-DCORONA_ROOT=${CORONA_ROOT}" "-DRESOURCES=${RESOURCES}" -P "${CORONA_ROOT}/platform/linux/CMakeWin32Template.cmake"
+  VERBATIM)
+add_dependencies(Solar2DSimulator win32template)
+add_dependencies(Solar2DBuilder win32template)
 
 
 

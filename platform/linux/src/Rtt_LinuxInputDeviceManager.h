@@ -12,6 +12,8 @@
 
 #include "Input/Rtt_PlatformInputDeviceManager.h"
 #include "Rtt_LinuxInputDevice.h"
+#include <string>
+#include <vector>
 
 namespace Rtt
 {
@@ -23,16 +25,35 @@ namespace Rtt
 	{
 	public:
 		typedef LinuxInputDeviceManager Self;
-		LinuxInputDeviceManager(Rtt_Allocator *allocatorPointer);
+
+		LinuxInputDeviceManager(Rtt_Allocator* allocatorPointer);
 		virtual ~LinuxInputDeviceManager();
-		LinuxInputDevice* GetBySerialNumber(const char* sn);
-		void dispatchEvents(Runtime* runtime);
-		void init();
-		void registerDevice(const char* dev);
+
+		/// Starts SDL's controller support and adds the devices that are connected
+		void Start();
+
+		/// Allows events, which have no listeners before main.lua has run
+		void OnMainLoaded() { fIsMainLoaded = true; }
+
+		/// Handles the event if it comes from a joystick or a game controller
+		/// @return Returns false for any other event.
+		bool OnEvent(const SDL_Event& event, Runtime& runtime);
+
+		/// Sends the events that could not be sent when they happened. The runtime must not be suspended.
+		void Update(Runtime& runtime);
 
 	protected:
-		virtual PlatformInputDevice* CreateUsing(const InputDeviceDescriptor &descriptor) override;
+		virtual PlatformInputDevice* CreateUsing(const InputDeviceDescriptor& descriptor) override;
 		virtual void Destroy(PlatformInputDevice* devicePointer) override;
+
+	private:
+		std::vector<LinuxInputDevice*> GetLinuxDevices() const;
+		LinuxInputDevice* FindDevice(SDL_JoystickID instanceId) const;
+		LinuxInputDevice* AddJoystick(int joystickIndex);
+
+		bool fIsStarted;
+		bool fIsMainLoaded;
+		bool fHasPendingEvents;
 	};
 }; // namespace Rtt
 

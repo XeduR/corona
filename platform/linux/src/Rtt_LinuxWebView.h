@@ -9,46 +9,36 @@
 
 #pragma once
 
-#include "Rtt_LinuxCEF.h"
-#include "Rtt_LinuxDisplayObject.h"
-#include "Rtt_MPlatform.h"
+#include "Rtt_LinuxWebBrowser.h"
 
 namespace Rtt
 {
-	class LinuxWebView : public LinuxDisplayObject
+	class LinuxWebView : public LinuxWebBrowser
 	{
 	public:
 		typedef LinuxWebView Self;
-		typedef LinuxDisplayObject Super;
+		typedef LinuxWebBrowser Super;
 
-		LinuxWebView(const Rect &bounds);
-		virtual ~LinuxWebView();
-		virtual bool Initialize();
-		virtual const LuaProxyVTable &ProxyVTable() const;
-		virtual int ValueForKey(lua_State *L, const char key[]) const;
-		virtual bool SetValueForKey(lua_State *L, const char key[], int valueIndex);
-		virtual void Prepare(const Display &display) override;
-		void openURL(const char *url);
-		bool Close();
-		void Draw(Renderer& renderer) const override;
-		bool ProcessEvent(const SDL_Event& evt) override;
+		LinuxWebView(LinuxWebProcess& process, const Rect& bounds);
+
+		virtual const LuaProxyVTable& ProxyVTable() const override;
+		virtual int ValueForKey(lua_State* L, const char key[]) const override;
+		virtual bool SetValueForKey(lua_State* L, const char key[], int valueIndex) override;
 
 	protected:
+		virtual void OnNavigating(const std::string& url) override;
+		virtual void OnNavigated(const std::string& url) override;
+		virtual void OnNavigationFailed(const std::string& url, const std::string& message, int code) override;
 
-		static int Load(lua_State *L);
-		static int Request(lua_State *L);
-		static int Stop(lua_State *L);
-		static int Back(lua_State *L);
-		static int Forward(lua_State *L);
-		static int Reload(lua_State *L);
-		static int Resize(lua_State *L);
-		static void onWebPopupNavigatingEvent();
-		static void onWebPopupNavigatedEvent();
-		static void onWebPopupLoadedEvent();
-		static void onWebPopupErrorEvent();
-		static int OnDeleteCookies(lua_State *L);
-
-		smart_ptr<WebView> fWebView;
-
+	private:
+		static LinuxWebView* ToWebView(lua_State* L);
+		static int OnLoad(lua_State* L);
+		static int OnRequest(lua_State* L);
+		static int OnStop(lua_State* L);
+		static int OnBack(lua_State* L);
+		static int OnForward(lua_State* L);
+		static int OnReload(lua_State* L);
+		static int OnResize(lua_State* L);
+		static int OnDeleteCookies(lua_State* L);
 	};
 }; // namespace Rtt
