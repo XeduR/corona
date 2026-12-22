@@ -143,7 +143,7 @@ CORONA_API void CoronaLuaLogPrefixV(lua_State *L, const char *prefix, const char
 #define CORONA_LUA_LOG_WARNING(L, format, ...)	CoronaLuaLogPrefix( (L), "WARNING: ", format "\n", ## __VA_ARGS__ )
 #define CORONA_LUA_LOG_ERROR(L, format, ...)	CoronaLuaLogPrefix( (L), "ERROR: ", format "\n", ## __VA_ARGS__ )
 
-#ifndef Rtt_NO_GUI
+#if !defined( Rtt_NO_GUI ) || defined( Rtt_LINUX_ENV )
 CORONA_API int CoronaLuaPropertyToJSON(lua_State *L, int idx, const char *key, char *buf, int bufLen, int pos);
 #endif
 

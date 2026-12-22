@@ -19,8 +19,24 @@ platformFallbacks = {
     { "macos", "mac-sim" },
     { "win32", "win32-sim" },
     { "linux", "linux-sim" },
+    { "linux-sim", "linux" },
     { "html5", "web" },
     { "*", "lua" },
+}
+
+-- Many plugins for mobile platforms ship a Lua stub for the Windows Simulator and nothing for Linux.
+local luaStubPlatforms = {
+    ["linux"] = "win32-sim",
+    ["linux-sim"] = "win32-sim",
+}
+
+local nativeBinaryHeaders = {
+    "MZ",
+    "\127ELF",
+    "!<arch>",
+    "\207\250\237\254",
+    "\206\250\237\254",
+    "\202\254\186\190",
 }
 
 if coronabaselib then print = coronabaselib.print end
@@ -97,11 +113,17 @@ function exec(cmd)
     if debugBuildProcess < 1 then
         if isWindows then
         else
-            cmd = cmd .. ' &> /dev/null'
+            cmd = cmd .. ' > /dev/null 2>&1'
         end
     end
     local ret = (0 == os.execute2(cmd))
     return ret
+end
+
+-- A plugin whose archive does not unpack has to be downloaded again the next time
+local function rememberCacheInfo(params, plugin, cacheInfoFile)
+    params.cacheInfoFiles = params.cacheInfoFiles or {}
+    params.cacheInfoFiles[plugin] = cacheInfoFile
 end
 
 function copyFile(src, dst)
@@ -111,6 +133,56 @@ function copyFile(src, dst)
     else
         exec('/bin/cp ' .. quoteString(src) .. ' ' .. quoteString(dst))
     end
+end
+
+local function unpackArchive(archive, folder)
+    if isWindows then
+        return exec('""%CORONA_PATH%\\7za.exe" x ' .. quoteString(archive) .. ' -so  2> nul | "%CORONA_PATH%\\7za.exe" x -aoa -si -ttar -o' .. quoteString(folder) .. ' 2> nul "')
+    else
+        return exec('/usr/bin/tar -xzf ' .. quoteString(archive) .. ' -C ' .. quoteString(folder) )
+    end
+end
+
+local function removeDirectory(path)
+    for file in lfs.dir(path) do
+        if file ~= "." and file ~= ".." then
+            local child = pathJoin(path, file)
+            if lfs.symlinkattributes(child, 'mode') == 'directory' then
+                removeDirectory(child)
+            else
+                os.remove(child)
+            end
+        end
+    end
+    lfs.rmdir(path)
+end
+
+local function isNativeBinary(path)
+    local file = io.open(path, "rb")
+    if not file then return false end
+    local start = file:read(8) or ""
+    file:close()
+
+    for i = 1, #nativeBinaryHeaders do
+        local header = nativeBinaryHeaders[i]
+        if start:sub(1, #header) == header then
+            return true
+        end
+    end
+    return false
+end
+
+local function hasNativeBinary(path)
+    for file in lfs.dir(path) do
+        if file ~= "." and file ~= ".." then
+            local child = pathJoin(path, file)
+            local mode = lfs.symlinkattributes(child, 'mode')
+            if mode == 'directory' and hasNativeBinary(child) or mode == 'file' and isNativeBinary(child) then
+                return true
+            end
+        end
+    end
+    return false
 end
 
 -- Default Plugin Collectors
@@ -201,6 +273,7 @@ function PluginCollectorSolar2DDirectory:collect(destination, plugin, pluginTabl
             f:close()
         end
     end
+    rememberCacheInfo(params, plugin, cacheUrlFile)
     if not validCache then
         mkdirs(cacheDir)
         local result, err = download(downloadURL, cacheDestFile)
@@ -321,6 +394,7 @@ function PluginCollectorSolar2DMarketplaceDirectory:collect(destination, plugin,
     end
 
 
+    rememberCacheInfo(params, plugin, cacheUrlFile)
     if not validCache then
         mkdirs(cacheDir)
         local result, err = download(downloadURL, cacheDestFile)
@@ -432,6 +506,7 @@ function PluginCollectorSolar2DMarketplaceResourceDirectory:collect(destination,
     end
 
 
+    rememberCacheInfo(params, plugin, cacheUrlFile)
     if not validCache then
         mkdirs(cacheDir)
         local result, err = download(downloadURL, cacheDestFile)
@@ -669,6 +744,57 @@ local function fetchSinglePluginNoFallbacks(dstDir, plugin, pluginTable, pluginP
     end
 end
 
+-- A later fallback can report the plugin as unsupported, which hides that its download failed
+local function reportFailedDownloads(failure, params)
+    local found = false
+    for message in failure:gmatch("[^\n\t]*unable to download[^\n]*") do
+        found = true
+        if params.warn then
+            params.warn("WARNING: " .. message)
+        end
+    end
+    return found
+end
+
+-- Returns true when the stub is in place, or false and what went wrong
+local function fetchLuaStub(dstDir, plugin, pluginTable, stubPlatform, params, pluginLocators)
+    local failure = fetchSinglePluginNoFallbacks(dstDir, plugin, pluginTable, stubPlatform, params, pluginLocators, false)
+    local archive = pathJoin(dstDir, plugin, 'data.tgz')
+    if failure or not isFile(archive) then
+        return false, failure
+    end
+
+    local contents = pathJoin(dstDir, plugin, "contents")
+    mkdirs(contents)
+    unpackArchive(archive, contents)
+    local isNative = hasNativeBinary(contents)
+    removeDirectory(contents)
+
+    if isNative then
+        log("Plugin " .. plugin .. " has native code for " .. stubPlatform .. " and no Lua stub")
+        os.remove(archive)
+        return false
+    end
+
+    params.luaStubs = params.luaStubs or {}
+    params.luaStubs[plugin] = true
+    if params.warn then
+        params.warn("Plugin '" .. plugin .. "' is not available for " .. params.pluginPlatform .. ", using its Lua stub for " .. stubPlatform)
+    end
+    return true
+end
+
+-- Windows and macOS find "plugin_icloud.lua" for "plugin.iCloud", a case-sensitive file system does not
+local function matchStubCase(folder, plugin)
+    local expected = plugin:gsub("%.", "_") .. ".lua"
+    for file in lfs.dir(folder) do
+        if file ~= expected and file:lower() == expected:lower() then
+            os.rename(pathJoin(folder, file), pathJoin(folder, expected))
+            return
+        end
+    end
+end
+
 local function fetchSinglePlugin(dstDir, plugin, pluginTable, basePluginPlatform, params, pluginLocators)
     local fallbackChain = {basePluginPlatform, }
     for i = 1, #platformFallbacks do
@@ -678,8 +804,13 @@ local function fetchSinglePlugin(dstDir, plugin, pluginTable, basePluginPlatform
         end
     end
     local numFallbacks = #fallbackChain
+    local stubPlatform = luaStubPlatforms[basePluginPlatform]
 
     if type(pluginTable.supportedPlatforms) == 'table' then
+        if stubPlatform and pluginTable.supportedPlatforms[stubPlatform] == false then
+            stubPlatform = nil
+        end
+
         local skip = true
         local skipped = ""
         for i = 1, numFallbacks do
@@ -689,6 +820,13 @@ local function fetchSinglePlugin(dstDir, plugin, pluginTable, basePluginPlatform
                 skipped = skipped .. " " .. fallbackChain[i]
             end
         end
+        if skip and stubPlatform and pluginTable.supportedPlatforms[stubPlatform] then
+            local _, failure = fetchLuaStub(dstDir, plugin, pluginTable, stubPlatform, params, pluginLocators)
+            if failure and reportFailedDownloads(failure, params) and not params.warn then
+                return failure
+            end
+            return
+        end
         if skip then
             log("Skipping plugin " .. plugin .. " because supportedPlatforms is not set for any of" .. skipped)
             return
@@ -696,9 +834,28 @@ local function fetchSinglePlugin(dstDir, plugin, pluginTable, basePluginPlatform
     end
 
     local results = {}
+    local downloadFailed = false
     for i = 1, numFallbacks do
-        local fallbackRes = fetchSinglePluginNoFallbacks(dstDir, plugin, pluginTable, fallbackChain[i], params, pluginLocators, i == numFallbacks)
+        local isLast = i == numFallbacks
+        local fallbackRes = fetchSinglePluginNoFallbacks(dstDir, plugin, pluginTable, fallbackChain[i], params, pluginLocators, isLast and not stubPlatform)
         if not fallbackRes then return end -- success
+        local lastDownloadFailed = reportFailedDownloads(fallbackRes, params)
+        downloadFailed = downloadFailed or lastDownloadFailed
+
+        if isLast and stubPlatform and not lastDownloadFailed then
+            -- An asset that exists and did not download is not replaced with a stub
+            if not downloadFailed then
+                local collected, failure = fetchLuaStub(dstDir, plugin, pluginTable, stubPlatform, params, pluginLocators)
+                if collected then return end
+                if failure and reportFailedDownloads(failure, params) and not params.warn then
+                    return failure
+                end
+            end
+
+            -- Without a stub, the last platform decides whether the plugin can be left out
+            fallbackRes = fetchSinglePluginNoFallbacks(dstDir, plugin, pluginTable, fallbackChain[i], params, pluginLocators, true)
+            if not fallbackRes then return end
+        end
         results[#results+1] = fallbackRes
     end
     local res
@@ -714,6 +871,13 @@ local function fetchSinglePlugin(dstDir, plugin, pluginTable, basePluginPlatform
         end
     end
     return res
+end
+
+-- params.warn is set by callers that want to know which plugins end up missing from the app
+local function warnIfSkipped(dstDir, plugin, params)
+    if params.warn and not isFile(pathJoin(dstDir, plugin, 'data.tgz')) then
+        params.warn("WARNING: plugin '" .. plugin .. "' is not available for " .. params.pluginPlatform .. " and is not included in the app")
+    end
 end
 
 local function mergeMoveDirectory(src, dst)
@@ -740,7 +904,7 @@ local function CollectCoronaPlugins(params)
     params.download = nil
     pluginCollector_download = nil
 
-    local ret = nil
+    local errors = nil
 
     local pluginLocators = { pluginLocatorCustomURL, pluginLocatorFileSystemVersionized, pluginLocatorFileSystem, pluginLocatorFileSystemAllPlatforms, PluginCollectorSolar2DMarketplaceDirectory, PluginCollectorSolar2DMarketplaceResourceDirectory, PluginCollectorSolar2DDirectory, pluginLocatorIgnoreMissing }
 
@@ -770,7 +934,7 @@ local function CollectCoronaPlugins(params)
                 end
             end
         end
-        package.path = path
+        package.path = pathBackup
     end
 
     debugBuildProcess = tonumber(debugBuildProcess) or 0
@@ -803,17 +967,19 @@ local function CollectCoronaPlugins(params)
                 result = result:sub(3)
             end
             if params.continueOnError then
-                ret = (ret or "") .. result .. "\n"
+                errors = (errors or "") .. result .. "\n"
             else
                 return result
             end
         else
             collectedPlugins[plugin] = true
+            warnIfSkipped(dstDir, plugin, params)
         end
     end
 
     log("Collecting plugin dependencies")
     local unresolvedDeps = {}
+    local failedPlugins = {}
     local allFetched
     repeat
         for plugin, pluginTable in pairs(unresolvedDeps) do
@@ -824,12 +990,13 @@ local function CollectCoronaPlugins(params)
                     result = result:sub(3)
                 end
                 if params.continueOnError then
-                    ret = (ret or "") .. result .. "\n"
+                    errors = (errors or "") .. result .. "\n"
                 else
                     return result
                 end
             else
                 collectedPlugins[plugin] = true
+                warnIfSkipped(dstDir, plugin, params)
             end
         end
         unresolvedDeps = {}
@@ -840,11 +1007,38 @@ local function CollectCoronaPlugins(params)
             local ret = false
             if isFile(pluginArc) then
                 if params.extractLocation then
-                    if isWindows then
-                        local cmd = '""%CORONA_PATH%\\7za.exe" x ' .. quoteString(pluginArc) .. ' -so  2> nul | "%CORONA_PATH%\\7za.exe" x -aoa -si -ttar -o' .. quoteString(params.extractLocation) .. ' 2> nul "'
-                        ret = exec(cmd)
-                    else
-                        ret = exec('/usr/bin/tar -xzf ' .. quoteString(pluginArc) .. ' -C ' .. quoteString(params.extractLocation) )
+                    ret = unpackArchive(pluginArc, params.extractLocation)
+                    if ret and params.luaStubs and params.luaStubs[plugin] then
+                        matchStubCase(params.extractLocation, plugin)
+                    end
+                    if ret and pluginPlatform == "linux-sim" then
+                        -- The Simulator loads plugins from the root of its plugin folder. Linux plugins keep their files in "x86-64" and "lua/lua_51".
+                        for _, name in pairs({ "x86-64", "lua" }) do
+                            local subfolder = pathJoin(params.extractLocation, name)
+                            if isDir(subfolder) then
+                                mergeMoveDirectory(subfolder, params.extractLocation)
+                            end
+                        end
+                    end
+                    if not ret and not failedPlugins[plugin] then
+                        failedPlugins[plugin] = true
+                        local message = "Unable to unpack plugin " .. plugin .. " (" .. pluginArc .. ")"
+
+                        -- On other hosts the exit code can report a failure for archives that unpacked
+                        if not isDir('/proc/self') then
+                            local warn = params.warn or print
+                            warn("WARNING: " .. message)
+                        else
+                            local cacheInfoFile = params.cacheInfoFiles and params.cacheInfoFiles[plugin]
+                            if cacheInfoFile then
+                                os.remove(cacheInfoFile)
+                            end
+                            if params.continueOnError then
+                                errors = (errors or "") .. message .. "\n"
+                            else
+                                return message
+                            end
+                        end
                     end
                     local lua51Dir = pathJoin(params.extractLocation, "lua_51")
                     if ret and isDir(lua51Dir) then
@@ -880,7 +1074,7 @@ local function CollectCoronaPlugins(params)
             end
         end
     until allFetched
-    return ret
+    return errors
 end
 
 

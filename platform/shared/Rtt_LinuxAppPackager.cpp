@@ -127,13 +127,21 @@ namespace Rtt
 		return 1;
 	}
 
+#if defined(Rtt_LINUX_ENV)
+	// Returns nil for a path that does not exist.
+	static int GetRealPath(lua_State* L)
+	{
+		char* realPath = realpath(luaL_checkstring(L, 1), NULL);
+		lua_pushstring(L, realPath);
+		free(realPath);
+		return 1;
+	}
+#endif
+
 	static int luaPrint(lua_State* L)
 	{
 		const char* message = lua_tostring(L, 1);
-		char* buffer = (char*)malloc((strlen(message) * sizeof(const char*)) + 100);
-		sprintf(buffer, "%s\n", message);
-		Rtt_Log(buffer);
-		free(buffer);
+		Rtt_Log("%s\n", message);
 		return 0;
 	}
 
@@ -177,6 +185,16 @@ namespace Rtt
 		int debugBuildProcess = 0;
 		String debugBuildProcessPref;
 
+#if defined(Rtt_LINUX_ENV)
+		const std::string outputError = onlyGetPlugins ? "" : GetOutputInProjectError(params->GetSrcDir(), params->GetDstDir());
+
+		if (!outputError.empty())
+		{
+			params->SetBuildMessage(outputError.c_str());
+			return PlatformAppPackager::kLocalPackagingError;
+		}
+#endif
+
 		ReadBuildSettings(_params->GetSrcDir());
 
 		if (fNeverStripDebugInfo && !onlyGetPlugins)
@@ -201,6 +219,35 @@ namespace Rtt
 		{
 			debugBuildProcess = (int)strtol(debugBuildProcessPref.GetString(), (char**)NULL, 10);
 		}
+
+		bool pluginsDownloaded = false;
+
+#if defined(Rtt_NO_GUI)
+		String buildSettingsPath(params->GetSrcDir());
+		buildSettingsPath.AppendPathSeparator();
+		buildSettingsPath.Append("build.settings");
+
+		if (Rtt_FileExists(buildSettingsPath.GetString()))
+		{
+			// The folder linuxPackageApp.lua takes the plugins from
+			String pluginsDir(tmpDir);
+			pluginsDir.AppendPathSeparator();
+			pluginsDir.Append("Plugins");
+
+			if (!DownloadPluginsHeadless(params, "linux", pluginsDir.GetString()))
+			{
+				if (Rtt_StringIsEmpty(params->GetBuildMessage()))
+				{
+					params->SetBuildMessage("Failed to download the project's plugins.");
+				}
+
+				Rtt_DeleteDirectory(tmpDir);
+				return PlatformAppPackager::kLocalPackagingError;
+			}
+
+			pluginsDownloaded = true;
+		}
+#endif
 
 		lua_State* L = fVM;
 		lua_getglobal(L, "linuxPackageApp");
@@ -241,6 +288,9 @@ namespace Rtt
 			lua_pushboolean(L, onlyGetPlugins);
 			lua_setfield(L, -2, "onlyGetPlugins");
 
+			lua_pushboolean(L, pluginsDownloaded);
+			lua_setfield(L, -2, "pluginsDownloaded");
+
 			lua_pushinteger(L, Rtt_BUILD_YEAR);
 			lua_setfield(L, -2, "buildYear");
 
@@ -273,6 +323,18 @@ namespace Rtt
 			{
 				//				Rtt_LogException("%s not found\n", TEMPLATE_FILENAME);
 			}
+
+			String webViewFolder(linuxParams->GetWebViewFolder());
+
+			if (webViewFolder.IsEmpty())
+			{
+				webViewFolder.Set(resourceDir.GetString());
+				webViewFolder.AppendPathSeparator();
+				webViewFolder.Append("webview");
+			}
+
+			lua_pushstring(L, webViewFolder.GetString());
+			lua_setfield(L, -2, "webViewFolder");
 		}
 
 #ifndef Rtt_NO_GUI
@@ -287,24 +349,34 @@ namespace Rtt
 		lua_setglobal(L, "luaPrint");
 		lua_pushcfunction(L, Rtt::GenerateResourceCar);
 		lua_setglobal(L, "compileScriptsAndMakeCAR");
+#if defined(Rtt_LINUX_ENV)
+		lua_pushcfunction(L, GetRealPath);
+		lua_setglobal(L, "resolvePath");
+#endif
 
 		int result = PlatformAppPackager::kNoError;
 
 		// call linuxPostPackage( params )
-		if (!Rtt_VERIFY(0 == Lua::DoCall(L, 1, 1)))
+		if (!Rtt_VERIFY(0 == Lua::DoCall(L, 1, 2)))
 		{
 			result = PlatformAppPackager::kLocalPackagingError;
 		}
 		else
 		{
-			if (lua_isstring(L, -1))
+			if (lua_isstring(L, -2))
 			{
 				result = PlatformAppPackager::kLocalPackagingError;
-				const char* msg = lua_tostring(L, -1);
+				const char* msg = lua_tostring(L, -2);
 				Rtt_Log("%s\n", msg);
+				params->SetBuildMessage(msg);
+			}
+			else if (lua_isstring(L, -1))
+			{
+				// a warning about the app, which has been built
+				params->SetBuildMessage(lua_tostring(L, -1));
 			}
 
-			lua_pop(L, 1);
+			lua_pop(L, 2);
 		}
 
 		if (Rtt_IsDirectory(tmpDir))

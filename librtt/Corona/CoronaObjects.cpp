@@ -33,6 +33,7 @@
 #include "Display/Rtt_StageObject.h"
 #include "Display/Rtt_TextObject.h"
 
+#include <algorithm>
 #include <vector>
 #include <stddef.h>
 

@@ -33,6 +33,10 @@
 #endif
 #endif
 
+#if defined(Rtt_LINUX_ENV)
+#include "Rtt_LinuxBuildThread.h"
+#endif
+
 #if USE_JNI
 #include "AntHost.h"
 #endif
@@ -236,12 +240,26 @@ AndroidAppPackager::Build( AppPackagerParams * params, const char * tmpDirBase )
 	int result = PlatformAppPackager::kBuildError;
 	time_t startTime = time(NULL);
 
+#if defined(Rtt_LINUX_ENV)
+	if ( ! CheckRequirements( params ) )
+	{
+		return result;
+	}
+#endif
+
     const char tmpTemplate[] = "CLtmpXXXXXX";
 	char tmpDir[kDefaultNumBytes]; Rtt_ASSERT( kDefaultNumBytes > ( strlen( tmpDirBase ) + strlen( tmpTemplate ) ) );
 	snprintf(tmpDir, kDefaultNumBytes, "%s" LUA_DIRSEP "%s", tmpDirBase, tmpTemplate);
 
+#if defined(Rtt_LINUX_ENV)
+	// The folder is usually in /tmp, and mkdtemp() keeps other users out of the project's files.
+	const bool hasTmpDir = mkdir( tmpDirBase ) && mkdtemp( tmpDir ) != NULL;
+#else
     // This is not as foolproof as mkdtemp() but has the advantage of working on Win32
-    if ( mkdir( mktemp(tmpDir) ) )
+	const bool hasTmpDir = mkdir( mktemp(tmpDir) );
+#endif
+
+	if ( hasTmpDir )
 	{
 		char* inputFile = Prepackage( params, tmpDir );
 
@@ -256,7 +274,13 @@ AndroidAppPackager::Build( AppPackagerParams * params, const char * tmpDirBase )
 			gradleGo.append(EscapeArgument(tmpDir));
 			gradleGo.append(" && cd template &&");
 			
-#if defined(Rtt_MAC_ENV) || defined(Rtt_LINUX_ENV)
+#if defined(Rtt_LINUX_ENV)
+			gradleGo.append(" ./setup.sh && ");
+			gradleGo.append(JavaHost::GetLocaleOverride());
+			gradleGo.append("JAVA_HOME=");
+			gradleGo.append(EscapeArgument(JavaHost::GetJdkPath()));
+			gradleGo.append(" ./gradlew");
+#elif defined(Rtt_MAC_ENV)
 			bool java11Installed = 0 == system("JAVA_VERSION=17 /usr/bin/java -version > /dev/null 2>/dev/null");
 			if(java11Installed) {
 				gradleGo.append(" ./setup.sh && JAVA_VERSION=17 ./gradlew");
@@ -314,8 +338,13 @@ AndroidAppPackager::Build( AppPackagerParams * params, const char * tmpDirBase )
 			
 			String appFileName;
 			PlatformAppPackager::EscapeFileName( params->GetAppName(), appFileName );
+			std::string appFileNameStr(appFileName.GetString());
+#if defined(Rtt_LINUX_ENV)
+			// Gradle takes a backslash in the name of a copied file for a folder separator.
+			ReplaceString(appFileNameStr, "\\", "_");
+#endif
 			gradleGo.append(" -PcoronaAppFileName=");
-			gradleGo.append(EscapeArgument(appFileName.GetString()));
+			gradleGo.append(EscapeArgument(appFileNameStr));
 			
 			gradleGo.append(" -PcoronaAppPackage=");
 			gradleGo.append(EscapeArgument(params->GetAppPackage()));
@@ -357,7 +386,11 @@ AndroidAppPackager::Build( AppPackagerParams * params, const char * tmpDirBase )
 						 expansionFileName, sizeof(expansionFileName) - 1, "main.%d.%s.obb",
 						 androidParams->GetVersionCode(), params->GetAppPackage());
 				gradleGo.append(" -PcoronaExpansionFileName=");
+#if defined(Rtt_WIN_ENV)
 				gradleGo.append(expansionFileName);
+#else
+				gradleGo.append(EscapeArgument(expansionFileName));
+#endif
 			}
 			
 			DeviceBuildData& deviceBuildData = params->GetDeviceBuildData( fServices.Platform(), fServices );
@@ -446,7 +479,11 @@ AndroidAppPackager::Build( AppPackagerParams * params, const char * tmpDirBase )
 			result = system_hidden(gradleGo.c_str());
 #endif
 #else
+#if defined(Rtt_LINUX_ENV)
+			result = LinuxBuildThread::RunCommand(gradleGo.c_str());
+#else
 			result = system(gradleGo.c_str());
+#endif
 #endif
 
 #if !defined(Rtt_NO_GUI)
@@ -500,11 +537,43 @@ AndroidAppPackager::Build( AppPackagerParams * params, const char * tmpDirBase )
     }
     else
     {
-		Rtt_LogException("Android build failed (%d) after %ld seconds", result, (time(NULL) - startTime));
+		Rtt_LogException("Android build failed (%d) after %ld seconds\n", result, (time(NULL) - startTime));
+
+#if defined(Rtt_LINUX_ENV)
+		if ( Rtt_StringIsEmpty( params->GetBuildMessage() ) )
+		{
+			params->SetBuildMessage( "The Android build failed. The output of the build says why." );
+		}
+#endif
     }
 
 	return result;
 }
+
+#if defined(Rtt_LINUX_ENV)
+bool
+AndroidAppPackager::CheckRequirements( AppPackagerParams * params ) const
+{
+	std::string androidDir(fResourcesDir.GetString());
+	androidDir.append("/Native/Corona/android");
+
+	if ( ! Rtt_FileExists((androidDir + "/resource/android-template.zip").c_str())
+		|| ! Rtt_FileExists((androidDir + "/lib/gradle/Corona.aar").c_str()) )
+	{
+		std::string message = "Solar2D's Android files are missing from '" + androidDir + "'. Re-install Solar2D, or build them as platform/linux/README.md describes.";
+		params->SetBuildMessage(message.c_str());
+		return false;
+	}
+
+	if ( Rtt_StringIsEmpty(JavaHost::GetJdkPath()) )
+	{
+		params->SetBuildMessage(JavaHost::GetMissingJdkMessage());
+		return false;
+	}
+
+	return true;
+}
+#endif
 
 bool
 AndroidAppPackager::VerifyConfiguration() const
@@ -625,15 +694,17 @@ AndroidAppPackager::Prepackage( AppPackagerParams * params, const char * tmpDir 
 		}
 
 		std::string javaCmd;
-#if defined(Rtt_MAC_ENV) || defined(Rtt_LINUX_ENV)
+#if defined(Rtt_LINUX_ENV)
+		javaCmd = JavaHost::GetLocaleOverride() + EscapeArgument(std::string(JavaHost::GetJdkPath()) + "/bin/java");
+#elif defined(Rtt_MAC_ENV)
 		javaCmd = "/usr/bin/java";
 #else // Windows
 		std::string jdkPath = Rtt::JavaHost::GetJdkPath();
 
-		javaCmd = jdkPath + "\\bin\\java.exe";
+		javaCmd = EscapeArgument(jdkPath + "\\bin\\java.exe");
 #endif
 
-		const char kCmdFormat[] = "\"%s\" -Djava.class.path=%s org.apache.tools.ant.launch.Launcher %s -DTEMP_DIR=%s -DSRC_DIR=%s -DBUNDLE_DIR=%s -DLIVE_BUILD=%s -DLIVE_BUILD_MANIFEST_FILE=%s -f %s/build.xml build-input-zip";
+		const char kCmdFormat[] = "%s -Djava.class.path=%s org.apache.tools.ant.launch.Launcher %s -DTEMP_DIR=%s -DSRC_DIR=%s -DBUNDLE_DIR=%s -DLIVE_BUILD=%s -DLIVE_BUILD_MANIFEST_FILE=%s -f %s/build.xml build-input-zip";
 
 		char cmdBuf[20480];
 
@@ -698,7 +769,11 @@ AndroidAppPackager::Prepackage( AppPackagerParams * params, const char * tmpDir 
 
 #if defined(Rtt_MAC_ENV) || defined(Rtt_LINUX_ENV)
 
+#if defined(Rtt_LINUX_ENV)
+		iresult = LinuxBuildThread::RunCommand( cmdBuf );
+#else
 		iresult = system( cmdBuf );
+#endif
 		
 #else // Windows
 

@@ -332,6 +332,13 @@ PlatformSimulator::LoadConfig( const char deviceConfigFile[], Config& rConfig, b
 	{
 		lua_getglobal( L, "simulator" );
 
+		if ( ! lua_istable( L, -1 ) )
+		{
+			Rtt_TRACE(("WARNING: There is no simulator table in the device config file '%s'\n", deviceConfigFile));
+			lua_close( L );
+			return;
+		}
+
 		// A foldable skin describes its opened screen in an "unfolded" table. Its fields replace
 		// the folded ones, so everything below reads the unfolded values when requested.
 		lua_getfield( L, -1, "unfolded" );
@@ -385,6 +392,9 @@ PlatformSimulator::LoadConfig( const char deviceConfigFile[], Config& rConfig, b
 			case TargetDevice::kWin32Platform:
 				rConfig.osName.Set("win32");
 				break;
+			case TargetDevice::kLinuxPlatform:
+				rConfig.osName.Set("linux");
+				break;
 			case TargetDevice::kWinPhoneSilverlightPlatform:
 				rConfig.osName.Set("winphone");
 				break;
@@ -403,6 +413,7 @@ PlatformSimulator::LoadConfig( const char deviceConfigFile[], Config& rConfig, b
 			case TargetDevice::kOSXPlatform:
 			case TargetDevice::kTVOSPlatform:
 			case TargetDevice::kWin32Platform:
+			case TargetDevice::kLinuxPlatform:
 			case TargetDevice::kWinPhoneSilverlightPlatform:
 				rConfig.supportsKeyEvents = true;
 				break;
@@ -420,6 +431,7 @@ PlatformSimulator::LoadConfig( const char deviceConfigFile[], Config& rConfig, b
 			case TargetDevice::kOSXPlatform:
 			case TargetDevice::kTVOSPlatform:
 			case TargetDevice::kWin32Platform:
+			case TargetDevice::kLinuxPlatform:
 			case TargetDevice::kWinPhoneSilverlightPlatform:
 				rConfig.supportsKeyEventsFromKeyboard = true;
 				break;
@@ -432,6 +444,7 @@ PlatformSimulator::LoadConfig( const char deviceConfigFile[], Config& rConfig, b
 		{
 			case TargetDevice::kAndroidPlatform:
 			case TargetDevice::kWin32Platform:
+			case TargetDevice::kLinuxPlatform:
 			case TargetDevice::kWinPhoneSilverlightPlatform:
 				rConfig.supportsBackKey = true;
 				break;
@@ -447,6 +460,7 @@ PlatformSimulator::LoadConfig( const char deviceConfigFile[], Config& rConfig, b
 			case TargetDevice::kOSXPlatform:
 			case TargetDevice::kTVOSPlatform:
 			case TargetDevice::kWin32Platform:
+			case TargetDevice::kLinuxPlatform:
 			case TargetDevice::kNxSPlatform:
 				rConfig.supportsInputDevices = true;
 				break;
@@ -461,6 +475,7 @@ PlatformSimulator::LoadConfig( const char deviceConfigFile[], Config& rConfig, b
 			case TargetDevice::kAndroidPlatform:
 			case TargetDevice::kOSXPlatform:
 			case TargetDevice::kWin32Platform:
+			case TargetDevice::kLinuxPlatform:
 				rConfig.supportsMouse = true;
 				break;
 			default:
@@ -472,6 +487,7 @@ PlatformSimulator::LoadConfig( const char deviceConfigFile[], Config& rConfig, b
 		switch (rConfig.platform)
 		{
 			case TargetDevice::kWin32Platform:
+			case TargetDevice::kLinuxPlatform:
 			case TargetDevice::kWinPhoneSilverlightPlatform:
 				rConfig.supportsMultipleAlerts = true;
 				break;
@@ -484,6 +500,7 @@ PlatformSimulator::LoadConfig( const char deviceConfigFile[], Config& rConfig, b
 		switch (rConfig.platform)
 		{
 			case TargetDevice::kWin32Platform:
+			case TargetDevice::kLinuxPlatform:
 			case TargetDevice::kWinPhoneSilverlightPlatform:
 				rConfig.isAlertButtonOrderRightToLeft = false;
 				break;

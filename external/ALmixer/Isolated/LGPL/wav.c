@@ -68,9 +68,9 @@ static int WAV_init(void);
 static void WAV_quit(void);
 static int WAV_open(Sound_Sample *sample, const char *ext);
 static void WAV_close(Sound_Sample *sample);
-static uint32_t WAV_read(Sound_Sample *sample);
+static size_t WAV_read(Sound_Sample *sample);
 static int WAV_rewind(Sound_Sample *sample);
-static int WAV_seek(Sound_Sample *sample, uint32_t ms);
+static int WAV_seek(Sound_Sample *sample, size_t ms);
 
 static const char *extensions_wav[] = { "WAV", NULL };
 const Sound_DecoderFunctions __Sound_DecoderFunctions_WAV =
@@ -153,6 +153,7 @@ static __inline__ uint32_t SDL_ReadLE32( ALmixer_RWops *rw )
 
 #define FMT_NORMAL 0x0001    /* Uncompressed waveform data.     */
 #define FMT_ADPCM  0x0002    /* ADPCM compressed waveform data. */
+#define FMT_EXTENSIBLE 0xFFFE /* The real format is in an extension.  */
 
 typedef struct
 {
@@ -231,8 +232,44 @@ static int read_fmt_chunk(ALmixer_RWops *rw, fmt_t *fmt)
     BAIL_IF_MACRO(!read_le16(rw, &fmt->wBlockAlign), NULL, 0);
     BAIL_IF_MACRO(!read_le16(rw, &fmt->wBitsPerSample), NULL, 0);
 
+    BAIL_IF_MACRO((fmt->wChannels == 0) || (fmt->wChannels > 255), "WAV: Unsupported number of channels", 0);
+    BAIL_IF_MACRO(fmt->dwSamplesPerSec == 0, "WAV: Invalid sample rate", 0);
+
     return(1);
 } /* read_fmt_chunk */
+
+
+/*
+ * A WAVE_FORMAT_EXTENSIBLE chunk names its format with a GUID: the format tag, followed by the same 14 bytes for every tag.
+ */
+static int read_fmt_extension(ALmixer_RWops *rw, fmt_t *fmt)
+{
+    static const uint8_t guid_tail[14] =
+    {
+        0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71
+    };
+
+    uint16_t extension_size;
+    uint16_t valid_bits;
+    uint32_t channel_mask;
+    uint16_t format_tag;
+    uint8_t tail[sizeof (guid_tail)];
+
+    BAIL_IF_MACRO(fmt->chunkSize < 40, "WAV: Invalid chunk size", 0);
+    BAIL_IF_MACRO(!read_le16(rw, &extension_size), NULL, 0);
+    BAIL_IF_MACRO(extension_size < 22, "WAV: Invalid format extension", 0);
+    BAIL_IF_MACRO(!read_le16(rw, &valid_bits), NULL, 0);
+    BAIL_IF_MACRO(!read_le32(rw, &channel_mask), NULL, 0);
+    BAIL_IF_MACRO(!read_le16(rw, &format_tag), NULL, 0);
+    BAIL_IF_MACRO(ALmixer_RWread(rw, tail, sizeof (tail), 1) != 1, ERR_IO_ERROR, 0);
+    BAIL_IF_MACRO(memcmp(tail, guid_tail, sizeof (tail)) != 0, "WAV: Unsupported format", 0);
+
+    /* The other formats keep settings of their own where the extension is. */
+    BAIL_IF_MACRO(format_tag != FMT_NORMAL, "WAV: Unsupported format", 0);
+
+    fmt->wFormatTag = format_tag;
+    return(1);
+} /* read_fmt_extension */
 
 
 
@@ -347,6 +384,8 @@ static int rewind_sample_fmt_normal(Sound_Sample *sample)
 static int read_fmt_normal(ALmixer_RWops *rw, fmt_t *fmt)
 {
     /* (don't need to read more from the RWops...) */
+    BAIL_IF_MACRO(fmt->wBitsPerSample == 4, "WAV: Unsupported sample size.", 0);
+
     fmt->free = NULL;
     fmt->read_sample = read_sample_fmt_normal;
     fmt->rewind_sample = rewind_sample_fmt_normal;
@@ -384,7 +423,10 @@ static __inline__ int read_adpcm_block_headers(Sound_Sample *sample)
     w->bytesLeft -= fmt->wBlockAlign;
 
     for (i = 0; i < max; i++)
+    {
         BAIL_IF_MACRO(!read_uint8_t(rw, &headers[i].bPredictor), NULL, 0);
+        BAIL_IF_MACRO(headers[i].bPredictor >= fmt->fmt.adpcm.wNumCoef, "WAV: Invalid ADPCM predictor", 0);
+    } /* for */
 
     for (i = 0; i < max; i++)
         BAIL_IF_MACRO(!read_le16(rw, &headers[i].iDelta), NULL, 0);
@@ -506,7 +548,8 @@ static uint32_t read_sample_fmt_adpcm(Sound_Sample *sample)
     fmt_t *fmt = w->fmt;
     uint32_t bw = 0;
 
-    while (bw < internal->buffer_size)
+    /* The buffer does not hold a whole number of sample frames for every number of channels. */
+    while (bw + fmt->sample_frame_size <= internal->buffer_size)
     {
         /* write ongoing sample frame before reading more data... */
         switch (fmt->fmt.adpcm.samples_left_in_block)
@@ -633,6 +676,11 @@ static int read_fmt_adpcm(ALmixer_RWops *rw, fmt_t *fmt)
     BAIL_IF_MACRO(!read_le16(rw, &fmt->fmt.adpcm.wSamplesPerBlock), NULL, 0);
     BAIL_IF_MACRO(!read_le16(rw, &fmt->fmt.adpcm.wNumCoef), NULL, 0);
 
+    /* The decoder writes 16-bit samples, and a block starts with a header of 7 bytes per channel. */
+    BAIL_IF_MACRO(fmt->wBitsPerSample != 4, "WAV: Unsupported sample size.", 0);
+    BAIL_IF_MACRO(fmt->fmt.adpcm.wSamplesPerBlock == 0, "WAV: Invalid ADPCM block", 0);
+    BAIL_IF_MACRO(fmt->wBlockAlign < 7 * fmt->wChannels, "WAV: Invalid ADPCM block", 0);
+
     /* fmt->free() is always called, so these malloc()s will be cleaned up. */
 
     i = sizeof (ADPCMCOEFSET) * fmt->fmt.adpcm.wNumCoef;
@@ -672,6 +720,9 @@ static void WAV_quit(void)
 
 static int read_fmt(ALmixer_RWops *rw, fmt_t *fmt)
 {
+    if ((uint16_t) fmt->wFormatTag == FMT_EXTENSIBLE)
+        BAIL_IF_MACRO(!read_fmt_extension(rw, fmt), NULL, 0);
+
     /* if it's in this switch statement, we support the format. */
     switch (fmt->wFormatTag)
     {
@@ -718,6 +769,7 @@ static int find_chunk(ALmixer_RWops *rw, uint32_t id)
             /* skip ahead and see what next chunk is... */
         BAIL_IF_MACRO(!read_le32(rw, &siz), NULL, 0);
         assert(siz >= 0);
+        BAIL_IF_MACRO(siz > 0xFFFFFFFF - pos - (sizeof (uint32_t) * 2), "WAV: Invalid chunk size", 0);
         pos += (sizeof (uint32_t) * 2) + siz;
         if (siz > 0)
             BAIL_IF_MACRO(ALmixer_RWseek(rw, pos, SEEK_SET) != pos, NULL, 0);
@@ -725,6 +777,21 @@ static int find_chunk(ALmixer_RWops *rw, uint32_t id)
 
     return(0);  /* shouldn't hit this, but just in case... */
 } /* find_chunk */
+
+
+/* For files that leave the byte rate at zero, which is only used for the duration. */
+static uint32_t calculate_byte_rate(const fmt_t *fmt)
+{
+    uint64_t rate = (uint64_t) fmt->dwSamplesPerSec * fmt->sample_frame_size;
+
+    if (fmt->wFormatTag == FMT_ADPCM)
+        rate = (uint64_t) fmt->dwSamplesPerSec * fmt->wBlockAlign / fmt->fmt.adpcm.wSamplesPerBlock;
+
+    if (rate == 0)
+        return(1);
+
+    return((rate > 0xFFFFFFFF) ? 0xFFFFFFFF : (uint32_t) rate);
+} /* calculate_byte_rate */
 
 
 static int WAV_open_internal(Sound_Sample *sample, const char *ext, fmt_t *fmt)
@@ -772,6 +839,9 @@ static int WAV_open_internal(Sound_Sample *sample, const char *ext, fmt_t *fmt)
                                sample->actual.channels );
     internal->decoder_private = (void *) w;
 
+    if (fmt->dwAvgBytesPerSec == 0)
+        fmt->dwAvgBytesPerSec = calculate_byte_rate(fmt);
+
     internal->total_time = (fmt->total_bytes / fmt->dwAvgBytesPerSec) * 1000;
     internal->total_time += (fmt->total_bytes % fmt->dwAvgBytesPerSec)
                               *  1000 / fmt->dwAvgBytesPerSec;
@@ -818,7 +888,7 @@ static void WAV_close(Sound_Sample *sample)
 } /* WAV_close */
 
 
-static uint32_t WAV_read(Sound_Sample *sample)
+static size_t WAV_read(Sound_Sample *sample)
 {
     Sound_SampleInternal *internal = (Sound_SampleInternal *) sample->opaque;
     wav_t *w = (wav_t *) internal->decoder_private;
@@ -838,7 +908,7 @@ static int WAV_rewind(Sound_Sample *sample)
 } /* WAV_rewind */
 
 
-static int WAV_seek(Sound_Sample *sample, uint32_t ms)
+static int WAV_seek(Sound_Sample *sample, size_t ms)
 {
     Sound_SampleInternal *internal = (Sound_SampleInternal *) sample->opaque;
     wav_t *w = (wav_t *) internal->decoder_private;

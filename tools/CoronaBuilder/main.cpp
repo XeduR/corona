@@ -20,7 +20,7 @@ int main(int argc, const char *argv[])
 {
 	int result = 0;
 
-	string pathToApp;
+	string resourceDir(GetStartupPath(NULL));
 	string documentsDir;
 	string temporaryDir;
 	string cachesDir;
@@ -28,12 +28,15 @@ int main(int argc, const char *argv[])
 	string skinDir;
 
 	// setup directory paths
+	const char *tmpDirVariable = getenv("TMPDIR");
+
+	resourceDir.append("/Resources");
 	documentsDir.append("/Documents");
-	temporaryDir.append("/TemporaryFiles");
+	temporaryDir.append(Rtt_StringIsEmpty(tmpDirVariable) ? "/tmp" : tmpDirVariable);
 	cachesDir.append("/CachedFiles");
 	systemCachesDir.append("/.system");
 
-	Rtt::LinuxConsolePlatform *platform = new Rtt::LinuxConsolePlatform(pathToApp.c_str(), documentsDir.c_str(), temporaryDir.c_str(), cachesDir.c_str(), systemCachesDir.c_str(), skinDir.c_str(), GetStartupPath(NULL));
+	Rtt::LinuxConsolePlatform *platform = new Rtt::LinuxConsolePlatform(resourceDir.c_str(), documentsDir.c_str(), temporaryDir.c_str(), cachesDir.c_str(), systemCachesDir.c_str(), skinDir.c_str(), GetStartupPath(NULL));
 	Rtt::LinuxPlatformServices services(platform);
 
 	Rtt::CoronaBuilder builder(*platform, services);

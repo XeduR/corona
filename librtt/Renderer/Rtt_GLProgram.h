@@ -61,6 +61,9 @@ class GLProgram : public GPUResource
 
 		bool UsesTime ( Program::Version version, bool includeDelta ) const;
 
+		// False when the shaders of a created version have errors
+		bool IsLinked( Program::Version version ) const { return fData[version].fIsLinked; }
+
 	private:
 		// To make custom shader code work seamlessly with masking, multiple
 		// versions of each Program are automatically compiled and linked, 
@@ -75,6 +78,7 @@ class GLProgram : public GPUResource
 			
 			// Metadata
 			int fHeaderNumLines;
+			bool fIsLinked;
 
 			bool HasTotalTime() const { return -1 != fUniformLocations[Uniform::kTotalTime]; }
 			bool HasDeltaTime() const { return -1 != fUniformLocations[Uniform::kDeltaTime]; }

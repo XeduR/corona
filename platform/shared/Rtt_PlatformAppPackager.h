@@ -14,6 +14,10 @@
 #include "Core/Rtt_String.h"
 #include "Rtt_TargetDevice.h"
 
+#if defined( Rtt_LINUX_ENV )
+#include <string>
+#endif
+
 // ----------------------------------------------------------------------------
 
 struct lua_State;
@@ -169,6 +173,12 @@ class PlatformAppPackager
 		static void EscapeStringForAndroid( const char *sourceString, String &targetString );
 		static void EscapeFileName( const char *sourceString, String &targetString, bool unicodeAllowed = false );
 
+#if defined( Rtt_LINUX_ENV )
+		/// Both return why an app cannot be built to the folder, and an empty string when it can.
+		static std::string GetProjectAsOutputError( const std::string &projectFolder, const std::string &appFolder );
+		static std::string GetOutputInProjectError( const std::string &projectFolder, const std::string &outputFolder );
+#endif
+
 #if !defined( Rtt_NO_GUI )
 		/**
 		 * Determines if the system has acquired all plugins required for the given Corona runtime's project.
@@ -256,13 +266,13 @@ class PlatformAppPackager
 		bool UnzipPlugins( AppPackagerParams *params, Runtime *runtime, const char *destinationDirectoryPath );
 #endif
 
-#if defined( Rtt_NO_GUI )
+#if defined( Rtt_NO_GUI ) || defined( Rtt_LINUX_ENV )
 		/**
 		 * Downloads and extracts project plugins in a headless (CoronaBuilder) context where no Runtime is available.
 		 * Uses BuilderPluginDownloader.lua + CoronaBuilderPluginCollector — the same infrastructure iOS/tvOS builds use.
 		 * All plugin files are extracted flat into destinationDirectoryPath (lua_51/ is merged to root automatically).
 		 * @param params Pointer to the build's package parameters. Cannot be null.
-		 * @param platform Plugin platform string, e.g. "win32" or "osx".
+		 * @param platform Plugin platform string, e.g. "win32", "osx" or "linux".
 		 * @param destinationDirectoryPath Directory where plugin files will be extracted. Created if it does not exist.
 		 * @return Returns true on success (including when the project has no plugins to download).
 		 *         Returns false on error; params->GetBuildMessage() will contain a reason.

@@ -56,6 +56,15 @@ public:
 	static const char *GetJdkPath();
 	static const char *GetJrePath();
 #endif // Rtt_WIN_ENV
+
+#ifdef Rtt_LINUX_ENV
+	// Returns an empty string when no usable JDK is installed.
+	static const char *GetJdkPath();
+	static const char *GetMissingJdkMessage();
+
+	// Shell assignment to put before a Java command, which cannot open paths outside ASCII unless the locale uses UTF-8.
+	static const char *GetLocaleOverride();
+#endif // Rtt_LINUX_ENV
 };
 
 #if USE_JNI

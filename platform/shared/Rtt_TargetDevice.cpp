@@ -45,7 +45,7 @@ class StaticTargetDeviceFinalizer
 static StaticTargetDeviceFinalizer sTargetDeviceFinalizer;
 
 
-#if defined( Rtt_WIN_ENV )
+#if defined( Rtt_WIN_ENV ) || defined( Rtt_LINUX_ENV )
 const char *kDefaultSkinName = "Samsung Galaxy S21";
 #else
 const char *kDefaultSkinName = "iPhone 18 Pro";
@@ -144,24 +144,28 @@ TargetDevice::Initialize( char **skinFiles, const int skinFileCount )
             if ( lua_istable( L, -1 ) )
             {
                 lua_getfield( L, -1, "windowTitleBarName" );
-                skinName = (char *) luaL_optstring( L, -1, "Untitled Skin" );
+                skinName = (char *) ( lua_isstring( L, -1 ) ? lua_tostring( L, -1 ) : "Untitled Skin" );
                 lua_pop( L, 1 );
 
                 lua_getfield( L, -1, "device" );
-                skinDevice = (char *) luaL_optstring( L, -1, "Untitled Skin" );
+                skinDevice = (char *) ( lua_isstring( L, -1 ) ? lua_tostring( L, -1 ) : "Untitled Skin" );
                 lua_pop( L, 1 );
 
                 lua_getfield( L, -1, "screenWidth" );
-                skinWidth = luaL_optint( L, -1, 0 );
+                skinWidth = lua_isnumber( L, -1 ) ? (int) lua_tointeger( L, -1 ) : 0;
                 lua_pop( L, 1 );
 
                 lua_getfield( L, -1, "screenHeight" );
-                skinHeight = luaL_optint( L, -1, 0 );
+                skinHeight = lua_isnumber( L, -1 ) ? (int) lua_tointeger( L, -1 ) : 0;
                 lua_pop( L, 1 );
-            }
 
-            fSkins[fSkinCount] = new SkinSpec(skinName, skinFiles[i], skinDevice, skinWidth, skinHeight);
-            ++fSkinCount;
+                fSkins[fSkinCount] = new SkinSpec(skinName, skinFiles[i], skinDevice, skinWidth, skinHeight);
+                ++fSkinCount;
+            }
+            else
+            {
+                CoronaLuaError(L, "no simulator table in skin file '%s'", skinFiles[i]);
+            }
         }
         else
         {
@@ -621,7 +625,7 @@ TargetDevice::LabelForSkin( int skinID )
 #if defined(Rtt_LINUX_ENV) && !defined(_WIN32)
 static char* strcasestrForLinux(const char* s1, const char* s2)
 {
-	return strcasecmp(s1, s2) == 0 ? (char*) s1 : NULL;
+	return (char*) strcasestr(s1, s2);
 }
 #endif
 
@@ -685,6 +689,10 @@ TargetDevice::PlatformForDeviceType( const char *typeName )
 		else if (substringSearchCallback(typeName, "winphone"))
 		{
 			platformType = kWinPhoneSilverlightPlatform;
+		}
+		else if (substringSearchCallback(typeName, "linux"))
+		{
+			platformType = kLinuxPlatform;
 		}
 		else if (substringSearchCallback(typeName, "nx64"))
 		{

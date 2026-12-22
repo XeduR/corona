@@ -55,6 +55,14 @@ namespace Rtt
 		}
 
 	public:
+		// The folder of the program that shows web views, or empty for the one in the resources of Solar2D
+		void SetWebViewFolder( const char * newValue ) { fWebViewFolder.Set( newValue ); }
+		const char * GetWebViewFolder() const { return fWebViewFolder.GetString(); }
+
+	private:
+		String fWebViewFolder;
+
+	public:
 		const String fDebTemplate;
 		const bool fUseWidgetResources;
 		const bool fRunAfterBuild;

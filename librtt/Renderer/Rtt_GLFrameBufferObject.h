@@ -30,7 +30,7 @@ class GLFrameBufferObject : public GPUResource
 		virtual void Create( CPUResource* resource );
 		virtual void Update( CPUResource* resource );
 		virtual void Destroy();
-		virtual void Bind( bool asDrawBuffer );
+		virtual void Bind( bool asDrawBuffer, GLuint readFramebuffer );
 
 		virtual GLuint GetName();
 		virtual GLuint GetTextureName();

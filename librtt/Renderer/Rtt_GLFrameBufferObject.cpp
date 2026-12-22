@@ -128,14 +128,14 @@ static GLenum sReadBufferBinding;
 static bool sCanScale;
 
 void 
-GLFrameBufferObject::Bind( bool asDrawBuffer )
+GLFrameBufferObject::Bind( bool asDrawBuffer, GLuint readFramebuffer )
 {
 	if (asDrawBuffer)
 	{
 		Rtt_ASSERT( HasFramebufferBlit( NULL ) );
 		
 		sBindFramebuffer( sDrawBufferBinding, GetName() );
-		sBindFramebuffer( sReadBufferBinding, 0 );
+		sBindFramebuffer( sReadBufferBinding, readFramebuffer );
 	}
 	
 	else

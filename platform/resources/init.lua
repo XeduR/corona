@@ -873,7 +873,7 @@ require = function (modname)
 		-- Bug:13760
 		-- Override require so we trap users using '/' as separators instead of '.'
 		error("Error calling 'require(\"" .. modname .. "\")'. Lua requires package names to use '.' as path separators, not '/'. Replace the '/' characters with '.' and try again.")
-	elseif ( "simulator" == system.getInfo( "environment" ) ) or ( "win32" == system.getInfo( "platform" ) ) or ( "macos" == system.getInfo( "platform" ) ) then
+	elseif ( "simulator" == system.getInfo( "environment" ) ) or ( "win32" == system.getInfo( "platform" ) ) or ( "macos" == system.getInfo( "platform" ) ) or ( "linux" == string.lower( system.getInfo( "platform" ) or "" ) ) then
 		-- Replace '.' with '_' for the following cases:
 		-- (1) For plugins
 		-- (2) For subclasses CoronaProvider's, e.g. CoronaProvider.gameNetwork.corona.

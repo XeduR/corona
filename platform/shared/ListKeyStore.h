@@ -68,6 +68,10 @@ public:
 	bool AreKeyStoreAndAliasPasswordsValid( const char *keyStore, const char *keyPW, const char *alias, const char *aliasPW, const char *resourcesDir);
 
 	std::string EscapeArgument(std::string arg);
+
+#if defined(Rtt_MAC_ENV) || defined(Rtt_LINUX_ENV)
+	std::string GetToolCommand(const char * tool);
+#endif
 };
 
 

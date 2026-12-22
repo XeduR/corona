@@ -71,6 +71,12 @@ AppPackagerFactory::CreatePackagerParamsHTML5(
 	}
 	lua_pop(L,1);
 
+#if defined(Rtt_LINUX_ENV)
+	String appFileName;
+	PlatformAppPackager::EscapeFileName(appName, appFileName);
+	appName = appFileName.GetString();
+#endif
+
 	result = new WebAppPackagerParams(appName,
 									  version,
 									  NULL,

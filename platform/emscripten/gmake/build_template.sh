@@ -1,4 +1,6 @@
-#!/bin/sh -e
+#!/bin/bash
+
+set -e
 
 path=`dirname $0`
 
@@ -27,7 +29,7 @@ touch "$path/assetsFolder/CORONA_FILE_PLACEHOLDER"
 mkdir -p "$path/assetsFolder/CORONA_FOLDER_PLACEHOLDER"
 touch  "$path/assetsFolder/CORONA_FOLDER_PLACEHOLDER/zzz"
 
-"$path"/build_app.sh "$path/assetsFolder" "$path/webtemplate_build/coronaHtml5App.html" $config
+/bin/bash "$path"/build_app.sh "$path/assetsFolder" "$path/webtemplate_build/coronaHtml5App.html" $config
 
 rm -rf "$path/assetsFolder"
 

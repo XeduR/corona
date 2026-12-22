@@ -74,6 +74,10 @@
 	</target>
 
 
+	<!-- The places after this one are of other platforms, and can be a user's own folders on Linux. -->
+	<condition property="corona.native.android" value="${BUNDLE_DIR}/Native/Corona/android">
+		<os name="Linux" />
+	</condition>
 	<condition property="corona.native.android" value="${BUNDLE_DIR}/../Native/Corona/android">
 		<available file="${BUNDLE_DIR}/../Native/Corona/android" />
 	</condition>

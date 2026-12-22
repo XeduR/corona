@@ -15,43 +15,52 @@
 #include <event2/event.h>
 #include <event2/http.h>
 #include <event2/buffer.h>
+#include <event2/bufferevent.h>
 #include <event2/thread.h>
 #include <stdlib.h>
 
-#include <fcntl.h>
-#include <sys/stat.h>
-
 #include <memory>
 
-#ifdef _WIN32
-	#include <codecvt>
-	#include <io.h>
-	#include <stdio.h>
-	int evbuffer_add_file_no_mmap(struct evbuffer *buf, int fd, ev_off_t offset, ev_off_t length);
-	#define open _wopen
-	#define close _close
-	typedef struct _stat64 statS;
-	#define stat _wstat64
-	#define fstat _fstat64
-	#ifndef PATH_MAX
-		#define PATH_MAX 1024
-	#endif
-#else
-	#define O_BINARY 0
-	#include <unistd.h>
-	#include <dirent.h>
-	typedef struct stat statS;
+#ifndef _WIN32
+	#include <arpa/inet.h>
+	#include <netinet/in.h>
+	#include <sys/socket.h>
 #endif
 
 
 #define DEFAULT_HTTP_PORT 20605
 
+static const char *GetContentType(const std::string &path)
+{
+	static const struct { const char *extension; const char *type; } kTypes[] =
+	{
+		{ ".html", "text/html; charset=utf-8" },
+		{ ".js", "text/javascript; charset=utf-8" },
+		{ ".css", "text/css; charset=utf-8" },
+		{ ".json", "application/json" },
+		{ ".wasm", "application/wasm" },		// browsers refuse to stream it as anything else
+		{ ".png", "image/png" },
+		{ ".jpg", "image/jpeg" },
+		{ ".ico", "image/x-icon" },
+		{ ".svg", "image/svg+xml" }
+	};
+
+	const size_t dot = path.rfind('.');
+	const std::string extension = dot == std::string::npos ? "" : path.substr(dot);
+	for (const auto &type : kTypes)
+	{
+		if (evutil_ascii_strcasecmp(extension.c_str(), type.extension) == 0)
+			return type.type;
+	}
+	return "application/octet-stream";
+}
 
 Rtt_HTTPServer::Rtt_HTTPServer()
 : fEventTerminate(nullptr)
 , fHttpd(nullptr)
 , fBase(nullptr)
 , fServerAddress("")
+, fPort(0)
 {
 #if EVTHREAD_USE_WINDOWS_THREADS_IMPLEMENTED
 //	#ifdef _WIN32
@@ -80,20 +89,38 @@ Rtt_HTTPServer::~Rtt_HTTPServer()
 }
 
 
+// A page of another site can lead its own host name to this computer, and would then be allowed to read the answers.
+bool Rtt_HTTPServer::IsOwnHost(evhttp_request *req) const
+{
+	int count = 0;
+	std::string host;
+	const evkeyvalq *headers = evhttp_request_get_input_headers(req);
+	for (const evkeyval *header = headers->tqh_first; header != nullptr; header = header->next.tqe_next)
+	{
+		if (evutil_ascii_strcasecmp(header->key, "Host") == 0)
+		{
+			host = header->value;
+			count++;
+		}
+	}
+
+	const std::string port = ":" + std::to_string(fPort);
+	return count == 1 && (host == "127.0.0.1" + port || evutil_ascii_strcasecmp(host.c_str(), ("localhost" + port).c_str()) == 0);
+}
+
 void Rtt_HTTPServer::OnRequest(evhttp_request *req)
 {
+	if (!IsOwnHost(req))
+	{
+		evhttp_send_error(req, 403, "Forbidden");
+		return;
+	}
+
 	const evhttp_uri * uri = evhttp_request_get_evhttp_uri(req);
 	std::string urlPath;
 	const char* c_urlPath = evhttp_uri_get_path(uri);
 	if(c_urlPath)
 		urlPath = c_urlPath;
-
-	static const std::string sRoot = "/";
-	static const std::string sIndex = "/index.html";
-
-	struct evkeyvalq queryStruct = {0};
-	std::unique_ptr<evkeyvalq, decltype(&evhttp_clear_headers)> query(&queryStruct, &evhttp_clear_headers);
-	evhttp_parse_query_str(evhttp_uri_get_query(uri), query.get());
 
 	LiveFS::Path rootDir;
 	{
@@ -107,13 +134,12 @@ void Rtt_HTTPServer::OnRequest(evhttp_request *req)
 		return;
 	}
 
-	std::string subFilePath = urlPath;
-	if(subFilePath == sRoot)
-		subFilePath = sIndex;
-
-	const char *decodedFilePath = evhttp_decode_uri(subFilePath.c_str());
+	const char *decodedFilePath = evhttp_decode_uri(urlPath.c_str());
 	std::string utf8Path(decodedFilePath);
 	free((void*)decodedFilePath);
+
+	if(!utf8Path.empty() && utf8Path.back() == '/')
+		utf8Path.append("index.html");
 
 	if(utf8Path.length()<=1)
 	{
@@ -121,54 +147,21 @@ void Rtt_HTTPServer::OnRequest(evhttp_request *req)
 		return;
 	}
 
-	if(utf8Path.find("/../")!=std::string::npos)
-	{
-		evhttp_send_error(req, HTTP_BADREQUEST, "Invalid path");
-		return;
-	}
-	auto fullFilePath = rootDir + LiveFS::UTF8ToPath(utf8Path);
+	evkeyvalq *headers = evhttp_request_get_output_headers(req);
+	evhttp_add_header(headers, "Content-Type", GetContentType(utf8Path));
 
-	int fd = open(fullFilePath.c_str(), O_RDONLY | O_BINARY);
+	// The next build has the same address.
+	evhttp_add_header(headers, "Cache-Control", "no-store");
 
-	if(fd < 0)
-	{
-		evbuffer *buff = evhttp_request_get_output_buffer(req);
-		evbuffer_add_printf(buff, "File not found: '%s'", utf8Path.c_str());
-		evhttp_send_error(req, HTTP_NOTFOUND, NULL);
-		return;
-	}
-
-	statS st = {0};
-	if(fstat(fd, &st) != 0)
-	{
-		evbuffer *buff = evhttp_request_get_output_buffer(req);
-		evbuffer_add_printf(buff, "No access: '%s' (cannot stat)", utf8Path.c_str());
-		evhttp_send_error(req, HTTP_INTERNAL, NULL);
-		return;
-	}
-
-//	evkeyvalq * headers = evhttp_request_get_output_headers(req);
-//	evhttp_add_header(headers, "Content-Type", "application/octet-stream");
-//	evhttp_add_header(headers, "Accept-Ranges", "bytes");
-//	evhttp_add_header(headers, "Content-Transfer-Encoding", "binary");
-
-	evbuffer *buff = evhttp_request_get_output_buffer(req);
-
-	if(st.st_size > 1024)
-		evbuffer_set_flags(buff, EVBUFFER_FLAG_DRAINS_TO_FD);
-
-#ifndef _WIN32
-	evbuffer_add_file(buff, fd, 0, st.st_size);
-#else
-	evbuffer_add_file_no_mmap(buff, fd, 0, st.st_size);
-#endif
-	evhttp_send_reply(req, HTTP_OK, NULL, buff);
+	LiveFS::SendFile(req, rootDir, utf8Path);
 }
 
 
 void
 Rtt_HTTPServer::ServerThread()
 {
+	Rtt_IgnoreClosedConnections();
+
 	std::unique_lock<std::mutex> lock(fProjectMutex);
 
 	auto notifierFunc = [](std::condition_variable* toNotify){toNotify->notify_all();};
@@ -180,9 +173,12 @@ Rtt_HTTPServer::ServerThread()
 		event_base_loopexit((event_base*)evbase, NULL);
 	}, eventBase.get()), &event_free);
 
+	Rtt_ConnectionLimits limits(eventBase.get());
+
 	std::unique_ptr<evhttp, decltype(&evhttp_free)> httpd(evhttp_new(eventBase.get()), &evhttp_free);
 
 	evhttp_set_allowed_methods(httpd.get(), EVHTTP_REQ_GET);
+	limits.Apply(httpd.get(), [](event_base *base) { return bufferevent_socket_new(base, -1, BEV_OPT_CLOSE_ON_FREE); });
 
 	evhttp_set_gencb(httpd.get(), [](evhttp_request *req, void *self){ ((Rtt_HTTPServer*)self)->OnRequest(req); }, this);
 
@@ -190,10 +186,21 @@ Rtt_HTTPServer::ServerThread()
 
 	// bind
 
-	if(evhttp_bind_socket(httpd.get(), "127.0.0.1", DEFAULT_HTTP_PORT) == -1) {
-		fServerAddress = "";
-	} else {
-		fServerAddress = "http://127.0.0.1:" + std::to_string(DEFAULT_HTTP_PORT) + "/";
+	evhttp_bound_socket *socket = evhttp_bind_socket_with_handle(httpd.get(), "127.0.0.1", DEFAULT_HTTP_PORT);
+	if(socket == nullptr) {
+		// another user or program can have the port
+		socket = evhttp_bind_socket_with_handle(httpd.get(), "127.0.0.1", 0);
+	}
+
+	if(socket != nullptr) {
+		limits.AddSocket(socket);
+	}
+
+	sockaddr_in address = {0};
+	socklen_t length = sizeof(address);
+	if(socket != nullptr && getsockname(evhttp_bound_socket_get_fd(socket), (sockaddr*)&address, &length) == 0) {
+		fPort = ntohs(address.sin_port);
+		fServerAddress = "http://127.0.0.1:" + std::to_string(fPort) + "/";
 	}
 
 	fBase = eventBase.get();

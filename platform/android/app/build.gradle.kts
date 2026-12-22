@@ -59,11 +59,18 @@ val coronaPlugins = file("$buildDirectory/corona-plugins")
 val luaCmd = "$nativeDir/Corona/$shortOsName/bin/lua"
 val isSimulatorBuild = coronaTmpDir != null
 
+// For text between single quotes
+fun escapeForLua(text: String): String = text.replace("\\", "\\\\").replace("'", "\\'")
+
+val luaPackagePath = "package.path='${escapeForLua(nativeDir)}/Corona/shared/resource/?.lua;'..package.path"
+
 fun checkCoronaNativeInstallation() {
     if (file("$nativeDir/Corona/android/resource/android-template.zip").exists())
         return
     if (windows) {
         throw InvalidUserDataException("Corona Native was not set-up properly. Re-install Corona to fix this issue.")
+    } else if (linux) {
+        throw InvalidUserDataException("Solar2D's Android files are missing from '$nativeDir/Corona/android'. Re-install Solar2D to fix this issue.")
     } else {
         val setupNativeApp = File("/Applications").listFiles { f ->
             f.isDirectory && f.name.startsWith("Corona")
@@ -108,10 +115,10 @@ val parsedBuildProperties: JsonObject = run {
         setWorkingDir("$nativeDir/Corona/$shortOsName/bin")
         commandLine(luaCmd,
                 "-e",
-                "package.path='$nativeDir/Corona/shared/resource/?.lua;'..package.path",
+                luaPackagePath,
                 "-e",
                 """
-                        dofile('${buildSettingsFile.path.replace("\\", "\\\\")}')
+                        dofile('${escapeForLua(buildSettingsFile.path)}')
                         if type(settings) == 'table' then
                             print(require('json').encode(settings))
                         else
@@ -328,6 +335,10 @@ if (apkFilesSet.isNotEmpty()) {
     }
 }
 
+// Escape sequences in the value keep their meaning.
+fun quoteForLua(value: String?): String =
+        "\"" + Regex("""\\.|[\\"]""").replace("$value") { if (it.value.length == 2) it.value else "\\${it.value}" } + "\""
+
 fun processPluginGradleScripts() {
     fileTree(coronaPlugins) {
         include("**/corona.gradle", "**/corona.gradle.kts")
@@ -479,8 +490,8 @@ android.applicationVariants.all {
                     application = {}
                 end
                 application.metadata = {
-                    appName = "$coronaAppFileName",
-                    appVersion = "$coronaVersionName",
+                    appName = ${quoteForLua(coronaAppFileName)},
+                    appVersion = ${quoteForLua(coronaVersionName)},
                     appPackageId = "${android.defaultConfig.applicationId}",
                     mode = "$baseName",
                     build = "$buildId",
@@ -689,7 +700,7 @@ fun downloadAndProcessCoronaPlugins(reDownloadPlugins: Boolean = true) {
         exec {
             commandLine(luaCmd
                     , "-e"
-                    , "package.path='$nativeDir/Corona/shared/resource/?.lua;'..package.path"
+                    , luaPackagePath
                     , *luaVerbosityPlug
                     , "$buildToolsDir/convert_metadata.lua"
                     , "$buildDirectory/intermediates/plugins_metadata.json"
@@ -715,7 +726,7 @@ fun downloadAndProcessCoronaPlugins(reDownloadPlugins: Boolean = true) {
         exec {
             commandLine(luaCmd
                     , "-e"
-                    , "package.path='$nativeDir/Corona/shared/resource/?.lua;'..package.path"
+                    , luaPackagePath
                     , *luaVerbosityPlug
                     , "$buildToolsDir/update_manifest.lua"
                     , /*1*/ "$buildToolsDir/AndroidManifest.template.xml"

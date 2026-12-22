@@ -77,7 +77,7 @@ namespace /*anonymous*/
     }
 
     // Check that the given program linked and log any errors
-    void CheckProgramLinkStatus( GLuint name, bool isVerbose )
+    bool CheckProgramLinkStatus( GLuint name, bool isVerbose )
     {
         GLint result;
         glGetProgramiv( name, GL_LINK_STATUS, &result );
@@ -101,6 +101,8 @@ namespace /*anonymous*/
 			}
 			delete[] infoLog;
 		}
+
+		return result != GL_FALSE;
 	}
 	
 	const char* kWireframeSource =
@@ -589,6 +591,7 @@ GLProgram::Update( Program::Version version, VersionData& data )
         glGetProgramInfoLog(data.fProgram, MAX_MESSAGE_LENGTH, &resultLength, message);
         Rtt_LogException(message);
     }
+    data.fIsLinked = ( linkResult != GL_FALSE );
     int locationIndex;
     locationIndex = glGetAttribLocation(data.fProgram, "a_Position");
     locationIndex = glGetAttribLocation(data.fProgram, "a_TexCoord");
@@ -615,7 +618,7 @@ GLProgram::Update( Program::Version version, VersionData& data )
     GL_CHECK_ERROR();
 
     glLinkProgram( data.fProgram );
-    CheckProgramLinkStatus( data.fProgram, isVerbose );
+    data.fIsLinked = CheckProgramLinkStatus( data.fProgram, isVerbose );
     GL_CHECK_ERROR();
 #endif
 
@@ -673,6 +676,7 @@ GLProgram::Reset( VersionData& data )
     }
     
     data.fHeaderNumLines = 0;
+    data.fIsLinked = false;
 }
 
 GLExtraUniforms::GLExtraUniforms()

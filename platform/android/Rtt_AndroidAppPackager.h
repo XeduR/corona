@@ -97,6 +97,10 @@ class AndroidAppPackager : public PlatformAppPackager
 		std::string EscapeArgument(std::string arg);
 
 	private:
+#if defined(Rtt_LINUX_ENV)
+		bool CheckRequirements( AppPackagerParams * params ) const;
+#endif
+
 		String fResourcesDir;
 		bool fIsUsingExpansionFile;
 		

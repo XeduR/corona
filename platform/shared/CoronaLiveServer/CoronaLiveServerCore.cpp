@@ -15,9 +15,14 @@
 #include <event2/event.h>
 #include <event2/http.h>
 #include <event2/buffer.h>
+#include <event2/bufferevent.h>
+#include <event2/listener.h>
 #include <event2/thread.h>
 
+#include <errno.h>
 #include <fcntl.h>
+#include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 
 #include <fstream>
@@ -33,6 +38,7 @@
 #pragma comment(lib, "event_extra.lib")
 #define open _wopen
 #define close _close
+#define read _read
 typedef struct _stat64 statS;
 #define stat _wstat64
 #define fstat _fstat64
@@ -40,10 +46,14 @@ typedef struct _stat64 statS;
 #define PATH_MAX 1024
 #endif
 long readlink(const TCHAR *, char*, long) { return -1; };
+#define FILE_FLAGS (O_RDONLY | O_BINARY)
 #else
-#define O_BINARY 0
+// A named pipe must not block the server.
+#define FILE_FLAGS (O_RDONLY | O_NONBLOCK)
 #include <unistd.h>
 #include <dirent.h>
+#include <limits.h>
+#include <signal.h>
 typedef struct stat statS;
 #endif
 
@@ -80,10 +90,10 @@ class SSLSetup
 
 	static std::once_flag sOnceSSLInit;
 
-	static bufferevent* createSSLBuffer (event_base *base, void *arg)
-	{
-		SSL_CTX *ctx = (SSL_CTX *) arg;
+public:
 
+	bufferevent* CreateBuffer(event_base *base) const
+	{
 		bufferevent* res = bufferevent_openssl_socket_new(base,
 														  -1,
 														  SSL_new(ctx),
@@ -92,12 +102,10 @@ class SSLSetup
 		return res;
 	}
 
-public:
-
 	SSL_CTX * ctx;
 	EC_KEY *ecdh;
 
-	SSLSetup(evhttp *httpd)
+	SSLSetup()
 	{
 		std::call_once(sOnceSSLInit, []{
 			SSL_library_init();
@@ -117,8 +125,6 @@ public:
 
 		res = SSL_CTX_check_private_key (ctx);
 
-		evhttp_set_bevcb(httpd, &createSSLBuffer, ctx);
-
 	}
 
 	~SSLSetup()
@@ -135,8 +141,10 @@ std::once_flag SSLSetup::sOnceSSLInit;
 class SSLSetup
 {
 public:
-	SSLSetup(void *){}
-	~SSLSetup(){}
+	bufferevent* CreateBuffer(event_base *base) const
+	{
+		return bufferevent_socket_new(base, -1, BEV_OPT_CLOSE_ON_FREE);
+	}
 };
 
 #endif
@@ -155,13 +163,14 @@ LiveFS::Path LiveFS::UTF8ToPath(const std::string &strOrig)
 		str[found] = '\\';
 		found = str.find_first_of('/', found + 1);
 	}
-	std::wstring_convert<std::codecvt_utf8<wchar_t>> c;
+	// Without these texts for errors, a request with invalid UTF-8 throws an exception.
+	std::wstring_convert<std::codecvt_utf8<wchar_t>> c("", L"");
 	return c.from_bytes(str);
 }
 
 std::string LiveFS::PathToUTF8(const LiveFS::Path &path)
 {
-	std::wstring_convert<std::codecvt_utf8<wchar_t>> c;
+	std::wstring_convert<std::codecvt_utf8<wchar_t>> c("", L"");
 	return c.to_bytes(path);
 }
 
@@ -187,6 +196,7 @@ Rtt_LiveServer::Rtt_LiveServer()
 : fEventTerminate(nullptr)
 , fHttpd(nullptr)
 , fBase(nullptr)
+, fLimits(nullptr)
 {
 #if EVTHREAD_USE_WINDOWS_THREADS_IMPLEMENTED
 //	#ifdef _WIN32
@@ -217,47 +227,70 @@ Rtt_LiveServer::~Rtt_LiveServer()
 void
 Rtt_LiveServer::Update(const LiveFS::Path& path)
 {
-	return Update(path, SteadyClock());
+	{
+		std::unique_lock<std::mutex> lock(fUpdaterMutex);
+
+		const auto last = fLastUpdateForPath.find(path);
+		if(last == fLastUpdateForPath.end())
+			return;
+
+		last->second = SteadyClock();
+
+		const auto pending = fPendingForPath.find(path);
+		if(pending == fPendingForPath.end() || pending->second.empty())
+			return;
+	}
+
+	RunInServerThread([this, &path] {
+		std::unique_lock<std::mutex> lock(fUpdaterMutex);
+
+		const auto last = fLastUpdateForPath.find(path);
+		if(last != fLastUpdateForPath.end())
+			AnswerWaiting(path, last->second);
+	});
 }
 
-void
-Rtt_LiveServer::Update(const LiveFS::Path& path, unsigned long long clock)
+void Rtt_LiveServer::AnswerWaiting(const LiveFS::Path& path, unsigned long long clock)
 {
-	if(path.empty())
+	const auto pending = fPendingForPath.find(path);
+	if(pending == fPendingForPath.end())
 		return;
 
-	std::unique_lock<std::mutex> lock(fUpdaterMutex);
+	for(evhttp_request *req : pending->second) {
+		SendUpdateRequest(req, clock);
+	}
+	fPendingForPath.erase(pending);
+}
 
-
-	fLastUpdateForPath[path] = clock;
-	std::list<evhttp_request*> & requests = fPendingForPath[path];
-
-	if(requests.empty())
-		return;
-
-	struct UpdateRequestInfo {
-		unsigned long long clock;
-		std::list<evhttp_request*> &requests;
-		std::mutex* mutex;
-		std::condition_variable *cv;
-	} info = { clock, requests, &fUpdaterMutex, &fUpdaterNotifier};
+// Requests belong to the thread of the server.
+void Rtt_LiveServer::RunInServerThread(const std::function<void()>& task)
+{
+	struct Call {
+		const std::function<void()> *task;
+		std::mutex mutex;
+		std::condition_variable notifier;
+		bool isDone;
+	} call;
+	call.task = &task;
+	call.isDone = false;
 
 	event* e = event_new(fBase, -1, 0, [](evutil_socket_t, short, void* userdata) {
-		UpdateRequestInfo * info = (UpdateRequestInfo*)userdata;
-		std::unique_lock<std::mutex> lock(*info->mutex);
+		Call *call = (Call*)userdata;
+		(*call->task)();
 
-		for(evhttp_request*req : info->requests) {
-			SendUpdateRequest(req, info->clock);
-		}
-		info->requests.clear();
-		info->cv->notify_one();
+		std::unique_lock<std::mutex> lock(call->mutex);
+		call->isDone = true;
+		call->notifier.notify_all();
+	}, &call);
 
-	}, &info);
+	if(!e)
+		return;
 
 	event_active(e, 0, 0);
-	while (!requests.empty()) fUpdaterNotifier.wait(lock);
-	event_free(e);
 
+	std::unique_lock<std::mutex> lock(call.mutex);
+	while (!call.isDone) call.notifier.wait(lock);
+	event_free(e);
 }
 
 unsigned long long Rtt_LiveServer::SteadyClock()
@@ -307,23 +340,391 @@ std::string sha256(std::string str)
 	return hashString;
 }
 
-#ifdef _WIN32
-int
-evbuffer_add_file_no_mmap(struct evbuffer *buf, int fd, ev_off_t offset, ev_off_t length)
-{
-	struct evbuffer_file_segment *seg;
-	unsigned flags = EVBUF_FS_CLOSE_ON_FREE | EVBUF_FS_DISABLE_MMAP;
-	int r;
+// What a download holds in memory, however big its file is
+static const size_t kBlockSize = 64 * 1024;
 
-	seg = evbuffer_file_segment_new(fd, offset, length, flags);
-	if (!seg)
-		return -1;
-	r = evbuffer_add_file_segment(buf, seg, 0, length);
-	if (r == 0)
-		evbuffer_file_segment_free(seg);
-	return r;
-}
+static bool IsUnchanged(const statS &before, const statS &now)
+{
+	if (before.st_size != now.st_size || before.st_mtime != now.st_mtime)
+		return false;
+
+#if defined(_WIN32)
+	return true;
+#elif defined(__APPLE__)
+	return before.st_mtimespec.tv_nsec == now.st_mtimespec.tv_nsec;
+#else
+	return before.st_mtim.tv_nsec == now.st_mtim.tv_nsec;
 #endif
+}
+
+/// Sends a file block by block, and deletes itself at the end. A file that changes meanwhile ends the connection,
+/// so that the client does not take a mixture for the file.
+class FileSender
+{
+	evhttp_request *fRequest;
+	int fFile;
+	statS fStatus;
+	ev_off_t fRemaining;
+
+	FileSender(evhttp_request *req, int fd, const statS &status)
+	: fRequest(req)
+	, fFile(fd)
+	, fStatus(status)
+	, fRemaining(status.st_size)
+	{
+	}
+
+	~FileSender()
+	{
+		close(fFile);
+	}
+
+	bool ReadBlock(evbuffer *block)
+	{
+		const size_t size = fRemaining < (ev_off_t)kBlockSize ? (size_t)fRemaining : kBlockSize;
+		evbuffer_iovec space;
+		if (evbuffer_reserve_space(block, size, &space, 1) != 1)
+			return false;
+
+		size_t count = 0;
+		while (count < size)
+		{
+			const long result = (long)read(fFile, (char *)space.iov_base + count, (unsigned)(size - count));
+			if (result > 0)
+				count += result;
+			else if (result == 0 || errno != EINTR)
+				return false;
+		}
+
+		statS status;
+		if (fstat(fFile, &status) != 0 || !IsUnchanged(fStatus, status))
+			return false;
+
+		space.iov_len = size;
+		fRemaining -= size;
+		return evbuffer_commit_space(block, &space, 1) == 0;
+	}
+
+	static void OnSent(evhttp_connection *connection, void *userdata)
+	{
+		FileSender *sender = (FileSender *)userdata;
+		if (sender->fRemaining == 0)
+		{
+			evhttp_request *req = sender->fRequest;
+			evhttp_connection_set_closecb(connection, NULL, NULL);
+			delete sender;
+			evhttp_send_reply_end(req);
+			return;
+		}
+
+		std::unique_ptr<evbuffer, decltype(&evbuffer_free)> block(evbuffer_new(), &evbuffer_free);
+		if (sender->ReadBlock(block.get()))
+			evhttp_send_reply_chunk_with_cb(sender->fRequest, block.get(), &OnSent, sender);
+		else
+			evhttp_connection_free(connection);
+	}
+
+	static void OnClosed(evhttp_connection *, void *userdata)
+	{
+		FileSender *sender = (FileSender *)userdata;
+
+		// libevent leaves an unfinished request to its user when the connection breaks
+		if (evhttp_request_get_connection(sender->fRequest) == NULL)
+			evhttp_request_free(sender->fRequest);
+		delete sender;
+	}
+
+public:
+
+	/// Takes the file.
+	static void Start(evhttp_request *req, int fd, const statS &status)
+	{
+		FileSender *sender = new FileSender(req, fd, status);
+		std::unique_ptr<evbuffer, decltype(&evbuffer_free)> block(evbuffer_new(), &evbuffer_free);
+		if (!sender->ReadBlock(block.get()))
+		{
+			delete sender;
+			evhttp_send_error(req, HTTP_INTERNAL, NULL);
+			return;
+		}
+
+		evhttp_add_header(evhttp_request_get_output_headers(req), "Content-Length", std::to_string(status.st_size).c_str());
+		evhttp_connection_set_closecb(evhttp_request_get_connection(req), &OnClosed, sender);
+		evhttp_send_reply_start(req, HTTP_OK, NULL);
+		evhttp_send_reply_chunk_with_cb(req, block.get(), &OnSent, sender);
+	}
+};
+
+// Hidden names start with a period, as ".." does.
+static bool HasHiddenName(const std::string &path)
+{
+#ifdef _WIN32
+	static const char kSeparators[] = "/\\";
+#else
+	static const char kSeparators[] = "/";
+#endif
+
+	for (size_t i = path.find('.'); i != std::string::npos; i = path.find('.', i + 1))
+	{
+		if (i == 0 || strchr(kSeparators, path[i - 1]))
+			return true;
+	}
+
+	return false;
+}
+
+#ifdef _WIN32
+
+static LiveFS::Path GetRealPath(HANDLE file)
+{
+	LiveFS::Path path(GetFinalPathNameByHandleW(file, NULL, 0, FILE_NAME_NORMALIZED), L'\0');
+	const DWORD length = path.empty() ? 0 : GetFinalPathNameByHandleW(file, &path[0], (DWORD)path.size(), FILE_NAME_NORMALIZED);
+	path.resize(length < path.size() ? length : 0);
+	return path;
+}
+
+static LiveFS::Path GetRealPath(int fd)
+{
+	return GetRealPath((HANDLE)_get_osfhandle(fd));
+}
+
+static LiveFS::Path GetRealPath(const LiveFS::Path &path)
+{
+	HANDLE file = CreateFileW(path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+	if (file == INVALID_HANDLE_VALUE)
+		return LiveFS::Path();
+
+	const LiveFS::Path result = GetRealPath(file);
+	CloseHandle(file);
+	return result;
+}
+
+#else
+
+static LiveFS::Path GetRealPath(int fd)
+{
+	char path[PATH_MAX + 1] = {0};
+#ifdef __APPLE__
+	const bool isKnown = fcntl(fd, F_GETPATH, path) != -1;
+#else
+	const bool isKnown = readlink(("/proc/self/fd/" + std::to_string(fd)).c_str(), path, PATH_MAX) > 0;
+#endif
+	return isKnown ? path : "";
+}
+
+static LiveFS::Path GetRealPath(const LiveFS::Path &path)
+{
+	const int fd = open(path.c_str(), O_RDONLY);
+	if (fd < 0)
+		return LiveFS::Path();
+
+	const LiveFS::Path result = GetRealPath(fd);
+	close(fd);
+	return result;
+}
+
+#endif
+
+/// Both paths are real ones, because a link can lead out of the folder.
+static bool IsInFolder(const LiveFS::Path &file, LiveFS::Path folder)
+{
+	if (folder.empty())
+		return false;
+
+	if (folder.back() != LiveFS::sep[0])
+		folder += LiveFS::sep;
+
+	return file.compare(0, folder.length(), folder) == 0;
+}
+
+void LiveFS::SendFile(evhttp_request *req, const LiveFS::Path &folder, const std::string &utf8Path)
+{
+	int fd = -1;
+	statS st = {0};
+
+	if (!utf8Path.empty() && utf8Path[0] == '/' && !HasHiddenName(utf8Path))
+	{
+		const LiveFS::Path file = folder + UTF8ToPath(utf8Path);
+#ifdef _WIN32
+		// A colon after the folder names a stream of a file.
+		if (file.find(L':', folder.length()) == LiveFS::Path::npos)
+#endif
+			fd = open(file.c_str(), FILE_FLAGS);
+	}
+
+	// The path is checked after the file is open, so that nobody can put a link in its place in between.
+	if (fd >= 0 && (fstat(fd, &st) != 0 || (st.st_mode & S_IFMT) != S_IFREG || !IsInFolder(GetRealPath(fd), GetRealPath(folder))))
+	{
+		close(fd);
+		fd = -1;
+	}
+
+	if (fd < 0)
+	{
+		evhttp_send_error(req, HTTP_NOTFOUND, NULL);
+	}
+	else if (st.st_size == 0)
+	{
+		close(fd);
+		evhttp_send_reply(req, HTTP_OK, NULL, evhttp_request_get_output_buffer(req));
+	}
+	else
+	{
+		FileSender::Start(req, fd, st);
+	}
+}
+
+// macOS gives a program 256 descriptors, and a connection can have a file open.
+static const size_t kMaxConnections = 100;
+
+static const size_t kMaxHeadersSize = 64 * 1024;
+static const size_t kMaxBodySize = 1024;
+
+// Above the limit of the headers, because libevent refuses only what it has read.
+static const size_t kMaxInputSize = 2 * kMaxHeadersSize;
+
+// Until the first request of a connection has arrived
+static const std::chrono::seconds kFirstRequestTime(20);
+
+// For each further request, and for each part of an answer
+static const std::chrono::seconds kRequestTime(60);
+static const size_t kAnswerPartSize = 64 * 1024;
+
+static const timeval kCheckInterval = { 1, 0 };
+
+Rtt_ConnectionLimits::Rtt_ConnectionLimits(event_base *base)
+: fBase(base)
+, fTimer(nullptr)
+{
+	fTimer = event_new(base, -1, EV_PERSIST, [](evutil_socket_t, short, void *self) { ((Rtt_ConnectionLimits*)self)->Check(); }, this);
+	event_add(fTimer, &kCheckInterval);
+}
+
+Rtt_ConnectionLimits::~Rtt_ConnectionLimits()
+{
+	event_free(fTimer);
+
+	for (Connection &connection : fConnections)
+	{
+		Release(connection);
+	}
+
+	// libevent frees the closed connections in its loop.
+	event_base_loop(fBase, EVLOOP_NONBLOCK);
+}
+
+void Rtt_ConnectionLimits::Apply(evhttp *httpd, const std::function<bufferevent*(event_base*)> &createBuffer)
+{
+	evhttp_set_max_headers_size(httpd, kMaxHeadersSize);
+	evhttp_set_max_body_size(httpd, kMaxBodySize);
+
+	fCreateBuffer = createBuffer;
+	evhttp_set_bevcb(httpd, [](event_base *, void *self) { return ((Rtt_ConnectionLimits*)self)->Open(); }, this);
+}
+
+void Rtt_ConnectionLimits::AddSocket(evhttp_bound_socket *socket)
+{
+	evconnlistener *listener = evhttp_bound_socket_get_listener(socket);
+	fListeners.push_back(listener);
+
+	// Without a pause, the connection that cannot be accepted is reported again at once.
+	evconnlistener_set_error_cb(listener, [](evconnlistener *listener, void *) {
+		fprintf(stderr, "ERROR: Live Server failed to accept a connection: %s\n", evutil_socket_error_to_string(EVUTIL_SOCKET_ERROR()));
+		evconnlistener_disable(listener);
+	});
+}
+
+bufferevent *Rtt_ConnectionLimits::Open()
+{
+	if (fConnections.size() + 1 >= kMaxConnections)
+		Check();
+
+	bufferevent *buffer = fCreateBuffer(fBase);
+	bufferevent_setwatermark(buffer, EV_READ, 0, kMaxInputSize);
+
+	// The reference keeps the pointer valid until Check() has seen that the connection is closed.
+	bufferevent_incref(buffer);
+	fConnections.push_back({ buffer, std::chrono::steady_clock::now() + kFirstRequestTime, 0, false });
+	evbuffer_add_cb(bufferevent_get_output(buffer), &OnOutput, &fConnections.back());
+
+	SetListening();
+	return buffer;
+}
+
+void Rtt_ConnectionLimits::Release(Connection &connection)
+{
+	evbuffer_remove_cb(bufferevent_get_output(connection.buffer), &OnOutput, &connection);
+	bufferevent_decref(connection.buffer);
+}
+
+void Rtt_ConnectionLimits::OnOutput(evbuffer *, const evbuffer_cb_info *info, void *userdata)
+{
+	Connection *connection = (Connection *)userdata;
+	connection->sentSize += info->n_deleted;
+
+	if (info->n_added > 0 || connection->sentSize >= kAnswerPartSize)
+	{
+		connection->isWaiting = false;
+		connection->sentSize = 0;
+		connection->deadline = std::chrono::steady_clock::now() + kRequestTime;
+	}
+}
+
+void Rtt_ConnectionLimits::KeepWaiting(evhttp_request *req)
+{
+	const bufferevent *buffer = evhttp_connection_get_bufferevent(evhttp_request_get_connection(req));
+	for (Connection &connection : fConnections)
+	{
+		if (connection.buffer == buffer)
+			connection.isWaiting = true;
+	}
+}
+
+void Rtt_ConnectionLimits::Check()
+{
+	const auto now = std::chrono::steady_clock::now();
+	for (auto it = fConnections.begin(); it != fConnections.end();)
+	{
+		if (!it->isWaiting && now >= it->deadline)
+			bufferevent_trigger_event(it->buffer, BEV_EVENT_READING | BEV_EVENT_TIMEOUT, 0);
+
+		// The server takes its callbacks away when it closes a connection.
+		void *owner = NULL;
+		bufferevent_getcb(it->buffer, NULL, NULL, NULL, &owner);
+		if (owner == NULL)
+		{
+			Release(*it);
+			it = fConnections.erase(it);
+		}
+		else
+		{
+			++it;
+		}
+	}
+
+	SetListening();
+}
+
+void Rtt_ConnectionLimits::SetListening()
+{
+	for (evconnlistener *listener : fListeners)
+	{
+		if (fConnections.size() < kMaxConnections)
+			evconnlistener_enable(listener);
+		else
+			evconnlistener_disable(listener);
+	}
+}
+
+void Rtt_IgnoreClosedConnections()
+{
+#ifndef _WIN32
+	sigset_t signals;
+	sigemptyset(&signals);
+	sigaddset(&signals, SIGPIPE);
+	pthread_sigmask(SIG_BLOCK, &signals, NULL);
+#endif
+}
 
 
 void Rtt_LiveServer::OnRequest(evhttp_request *req)
@@ -376,6 +777,9 @@ void Rtt_LiveServer::OnRequest(evhttp_request *req)
 
 	if(urlPath == sStatus)
 	{
+		// a change that is made while the folders are read is newer than the list
+		const auto clock = SteadyClock();
+
 		using PathViewPair = std::pair<LiveFS::Path, std::string>;
 		std::list< PathViewPair > files;
 		std::list< std::string > directories;
@@ -401,7 +805,7 @@ void Rtt_LiveServer::OnRequest(evhttp_request *req)
 				}
 				else if(type == EntryType::Symlink)
 				{
-					char *buff = new char[PATH_MAX];
+					char *buff = new char[PATH_MAX + 1];
 					long len = -1;
 					if(buff && (len = readlink(fsFullPath.c_str(), buff, PATH_MAX))>0) {
 						buff[len] = 0;
@@ -428,6 +832,11 @@ void Rtt_LiveServer::OnRequest(evhttp_request *req)
 			{
 				do {
 					LiveFS::Path fsName(e.cFileName);
+
+					// A junction can lead to files that are not sent.
+					if ((e.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && !IsInFolder(GetRealPath(fsDir + LiveFS::sep + fsName), GetRealPath(rootDir)))
+						continue;
+
 					EntryType type = ((e.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == FILE_ATTRIBUTE_DIRECTORY)?EntryType::Directory:EntryType::File;
 					processEntry(fsName, type, fsDir, strDir);
 				} while(FindNextFile(dir, &e));
@@ -440,7 +849,12 @@ void Rtt_LiveServer::OnRequest(evhttp_request *req)
 				while ((e = readdir(dir)) != NULL) {
 					LiveFS::Path fsName(e->d_name);
 					EntryType type;
-					switch (e->d_type) {
+					unsigned char fsType = e->d_type;
+					statS entryStat;
+					// Some file systems, such as network ones, leave the type out.
+					if (fsType == DT_UNKNOWN && lstat((fsDir + LiveFS::sep + fsName).c_str(), &entryStat) == 0)
+						fsType = S_ISREG(entryStat.st_mode) ? DT_REG : S_ISDIR(entryStat.st_mode) ? DT_DIR : S_ISLNK(entryStat.st_mode) ? DT_LNK : DT_UNKNOWN;
+					switch (fsType) {
 						case DT_REG:
 							type = EntryType::File;
 							break;
@@ -466,7 +880,7 @@ void Rtt_LiveServer::OnRequest(evhttp_request *req)
 
 		evbuffer *buff = evhttp_request_get_output_buffer(req);
 
-		evbuffer_add_printf(buff, "%lld / OK //\n", SteadyClock());
+		evbuffer_add_printf(buff, "%llu / OK //\n", clock);
 
 		for(const std::string & f : directories)
 		{
@@ -509,7 +923,15 @@ void Rtt_LiveServer::OnRequest(evhttp_request *req)
 
 		std::unique_lock<std::mutex> lock(fUpdaterMutex);
 
-		auto clock = fLastUpdateForPath[rootDir];
+		// The project can have been removed since its key was looked up.
+		const auto last = fLastUpdateForPath.find(rootDir);
+		if(last == fLastUpdateForPath.end())
+		{
+			evhttp_send_error(req, 401, "Invalid project");
+			return;
+		}
+
+		const auto clock = last->second;
 
 		if(modified)
 		{
@@ -524,6 +946,7 @@ void Rtt_LiveServer::OnRequest(evhttp_request *req)
 					requests.pop_front();
 				}
 				requests.push_back(req);
+				fLimits->KeepWaiting(req);
 			}
 			else
 			{
@@ -549,51 +972,12 @@ void Rtt_LiveServer::OnRequest(evhttp_request *req)
 			return;
 		}
 
-		if(utf8Path.find("/../")!=std::string::npos)
-		{
-			evhttp_send_error(req, HTTP_BADREQUEST, "Invalid path");
-			return;
-		}
-
-		int fd = open((rootDir + LiveFS::UTF8ToPath(utf8Path)).c_str(), O_RDONLY | O_BINARY);
-
-		if(fd < 0)
-		{
-			evbuffer *buff = evhttp_request_get_output_buffer(req);
-			evbuffer_add_printf(buff, "File not found: '%s'", utf8Path.c_str());
-			evhttp_send_error(req, HTTP_NOTFOUND, NULL);
-			return;
-		}
-
-		statS st = {0};
-		if(fstat(fd, &st) != 0)
-		{
-			evbuffer *buff = evhttp_request_get_output_buffer(req);
-			evbuffer_add_printf(buff, "No access: '%s' (cannot stat)", utf8Path.c_str());
-			evhttp_send_error(req, HTTP_INTERNAL, NULL);
-			return;
-		}
-
 		evkeyvalq * headers = evhttp_request_get_output_headers(req);
 		evhttp_add_header(headers, "Content-Type", "application/octet-stream");
 		evhttp_add_header(headers, "Accept-Ranges", "bytes");
 		evhttp_add_header(headers, "Content-Transfer-Encoding", "binary");
 
-		evbuffer *buff = evhttp_request_get_output_buffer(req);
-
-#if ENABLE_SSL
-		evbuffer_clear_flags(buff, EVBUFFER_FLAG_DRAINS_TO_FD);
-#else
-		if(st.st_size > 1024)
-			evbuffer_set_flags(buff, EVBUFFER_FLAG_DRAINS_TO_FD);
-#endif
-
-#ifndef _WIN32
-		evbuffer_add_file(buff, fd, 0, st.st_size);
-#else
-		evbuffer_add_file_no_mmap(buff, fd, 0, st.st_size);
-#endif
-		evhttp_send_reply(req, HTTP_OK, NULL, buff);
+		LiveFS::SendFile(req, rootDir, utf8Path);
 
 	}
 	else if(urlPath.empty() || urlPath == sRoot || urlPath == sIndex )
@@ -615,10 +999,10 @@ void Rtt_LiveServer::OnRequest(evhttp_request *req)
 static void
 trimString(std::string& s)
 {
-	size_t p = s.find_first_not_of(" \t");
+	size_t p = s.find_first_not_of(" \t\r");
 	s.erase(0, p);
 
-	p = s.find_last_not_of(" \t");
+	p = s.find_last_not_of(" \t\r");
 	if (std::string::npos != p)
 		s.erase(p+1);
 }
@@ -626,6 +1010,8 @@ trimString(std::string& s)
 void
 Rtt_LiveServer::ServerThread()
 {
+	Rtt_IgnoreClosedConnections();
+
 	std::unique_lock<std::mutex> lock(fProjectMutex);
 
 	auto notifierFunc = [](std::condition_variable* toNotify){toNotify->notify_all();};
@@ -637,18 +1023,21 @@ Rtt_LiveServer::ServerThread()
 		event_base_loopexit((event_base*)evbase, NULL);
 	}, eventBase.get()), &event_free);
 
+	SSLSetup sslSocket;
+	Rtt_ConnectionLimits limits(eventBase.get());
+
 	std::unique_ptr<evhttp, decltype(&evhttp_free)> httpd(evhttp_new(eventBase.get()), &evhttp_free);
 
 	evhttp_set_allowed_methods(httpd.get(), EVHTTP_REQ_GET);
+	limits.Apply(httpd.get(), [&sslSocket](event_base *base) { return sslSocket.CreateBuffer(base); });
 
 	evhttp_set_gencb(httpd.get(), [](evhttp_request *req, void *self){ ((Rtt_LiveServer*)self)->OnRequest(req); }, this);
-
-	auto sslSocket = SSLSetup(httpd.get());
 
 	fEventTerminate = terminateEvent.get();
 
 	fBase = eventBase.get();
 	fHttpd = httpd.get();
+	fLimits = &limits;
 	lock.unlock();
 	fProjectNotifier.notify_all();
 	
@@ -656,6 +1045,7 @@ Rtt_LiveServer::ServerThread()
 
 	fBase = nullptr;
 	fHttpd = nullptr;
+	fLimits = nullptr;
 	fEventTerminate = nullptr;
 	
 }
@@ -676,11 +1066,12 @@ int Rtt_LiveServer::BindPort(int configPort)
 
 	struct HttpdCreateInfo {
 		evhttp* httpd;
+		Rtt_ConnectionLimits* limits;
 		int inPort;
 		int outPort;
 		std::mutex* mutex;
 		std::condition_variable* cv;
-	} info = { fHttpd, configPort, -2,&fProjectMutex, &fProjectNotifier};
+	} info = { fHttpd, fLimits, configPort, -2,&fProjectMutex, &fProjectNotifier};
 
 	event* e = event_new(fBase, -1, 0, [](evutil_socket_t, short, void* userdata) {
 		HttpdCreateInfo * info = (HttpdCreateInfo*)userdata;
@@ -705,6 +1096,7 @@ int Rtt_LiveServer::BindPort(int configPort)
 			info->outPort = -4;
 			return;
 		}
+		info->limits->AddSocket(socket);
 		evutil_socket_t fd = evhttp_bound_socket_get_fd(socket);
 
 		evutil_make_listen_socket_reuseable_port(fd);
@@ -725,7 +1117,9 @@ int Rtt_LiveServer::BindPort(int configPort)
 
 		if(port>0) // attempt binding ipv6 on same port
 		{
-			evhttp_bind_socket(info->httpd, "::", port);
+			evhttp_bound_socket *socket6 = evhttp_bind_socket_with_handle(info->httpd, "::", port);
+			if(socket6)
+				info->limits->AddSocket(socket6);
 		}
 
 		info->outPort = port>0?port:-5;
@@ -781,7 +1175,9 @@ int Rtt_LiveServer::Add(const LiveFS::Path & path)
 		}
 		else if(k == sPort)
 		{
-			configPort = std::stoi(v);
+			long number = strtol(v.c_str(), NULL, 10);
+			if(number > 0 && number <= 65535)
+				configPort = (int)number;
 		}
 		else if(k == sProjectKey)
 		{
@@ -811,8 +1207,17 @@ int Rtt_LiveServer::Add(const LiveFS::Path & path)
 
 	if(port>0)
 	{
+		{
+			// A device that was connected before the server started again has missed the changes since then.
+			std::unique_lock<std::mutex> updaterLock(fUpdaterMutex);
+			fLastUpdateForPath.emplace(rootPath, SteadyClock());
+		}
+
 		std::unique_lock<std::mutex> lock(fProjectMutex);
 		fBoundPorts.insert(port);
+
+		// A key that was replaced in the configuration is no longer valid.
+		ForgetKeys(rootPath);
 		fProjectForKey[projectKey] = rootPath;
 		fHashesMap[sha256(projectKey + SHA_CLIENT_SALT)] = sha256(projectKey + SHA_SERVER_SALT);
 	}
@@ -826,10 +1231,19 @@ void Rtt_LiveServer::Remove(const LiveFS::Path& path)
 	if(path.empty()) {
 		return;
 	}
-	Update(path, 0);
-	std::unique_lock<std::mutex> lock1(fProjectMutex);
-	std::unique_lock<std::mutex> lock2(fUpdaterMutex);
 
+	RunInServerThread([this, &path] {
+		std::unique_lock<std::mutex> projectLock(fProjectMutex);
+		std::unique_lock<std::mutex> updaterLock(fUpdaterMutex);
+
+		ForgetKeys(path);
+		fLastUpdateForPath.erase(path);
+		AnswerWaiting(path, 0);
+	});
+}
+
+void Rtt_LiveServer::ForgetKeys(const LiveFS::Path& path)
+{
 	for (auto it = fProjectForKey.begin(); it != fProjectForKey.end();) {
 		if(it->second == path) {
 			fHashesMap.erase(sha256(it->first + SHA_CLIENT_SALT));
@@ -839,9 +1253,6 @@ void Rtt_LiveServer::Remove(const LiveFS::Path& path)
 			it++;
 		}
 	}
-
-	fLastUpdateForPath.erase(path);
-	fPendingForPath.erase(path);
 }
 
 

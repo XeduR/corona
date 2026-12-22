@@ -33,16 +33,22 @@ local function log3(...)
 end
 
 local function quoteString( str )
+	if not windows then
+		-- the shell expands $ and ` inside double quotes
+		return "'" .. str:gsub("'", "'\\''") .. "'"
+	end
 	str = str:gsub('\\', '\\\\')
 	str = str:gsub('"', '\\"')
 	return "\"" .. str .. "\""
 end
 
+-- % starts a capture in the replacement string of gsub
+local function escapeReplacement( str )
+	return (str:gsub('%%', '%%%%'))
+end
+
 function dir_exists(path)
-    local cd = lfs.currentdir()
-    local is = lfs.chdir(path) and true or false
-    lfs.chdir(cd)
-    return is
+    return lfs.attributes(path, 'mode') == 'directory'
 end
 
 function file_exists(name)
@@ -180,6 +186,9 @@ end
 
 local function gzip( path, appname, ext, destFile )
 	local dst = pathJoin(path, destFile)
+	os.remove(dst)
+
+	local ret
 	if windows then
 		local src = ''
 		for i = 1, #ext do	
@@ -187,15 +196,21 @@ local function gzip( path, appname, ext, destFile )
 			src = src .. ' '
 		end
 		local cmd = '""%CORONA_PATH%\\7za.exe" a -tzip "' .. dst .. '" ' ..  src
-		processExecute(cmd);
+		ret = processExecute(cmd);
 	else
 		local src = ''
 		for i = 1, #ext do	
-			src = src .. appname .. ext[i]
+			src = src .. quoteString('./' .. appname .. ext[i])
 			src = src .. ' '
 		end
-		local cmd = 'cd '.. quoteString(path) .. ' && /usr/bin/zip "' .. dst .. '" ' .. src
-		os.execute(cmd)
+		local cmd = 'cd '.. quoteString(path) .. ' && /usr/bin/zip ' .. quoteString('./' .. destFile) .. ' ' .. src
+		ret = os.execute(cmd)
+	end
+
+	-- processExecute of the Windows Simulator returns 0 for a command that failed
+	local size = lfs.attributes(dst, 'size')
+	if ret ~= 0 or size == nil or size == 0 then
+		return 'Failed to create ' .. dst .. ', err=' .. ret
 	end
 
 	-- delete source files
@@ -346,6 +361,10 @@ local function pullDir(srcDir, dstDir, dataFiles, folders, out, excludePredicate
 		local f = pathJoin(srcDir, file)
 		if excludePredicate(xf) and excludePredicate(file) then
 			local attr = lfs.attributes (f)
+			if attr == nil then
+				-- a link that points nowhere, such as a relative one out of the project
+				error('Failed to read ' .. srcDir .. dirSeparator .. file, 0)
+			end
 			if attr.mode == "directory" then
 
 				-- keep, it will be used later to generate .js
@@ -491,22 +510,26 @@ local function makeHtmlFile(name)
 	fi:close()
 
 	local count
- 	s, count = s:gsub('coronaHtml5App.bin', args.applicationName .. ".bin", 1)
+ 	s, count = s:gsub('coronaHtml5App.bin', escapeReplacement(args.applicationName .. ".bin"), 1)
 	if count > 0 then
 		-- replace title
-		s = s:gsub('Corona HTML5 App', args.applicationName)
+		s = s:gsub('Corona HTML5 App', escapeReplacement(args.applicationName))
 
 		-- rewrite file
 		local out = io.open(htmlFile, "wb");
 		if (out == nil) then
 			return 'Failed to update '..htmlFile
 		end
-		out:write(s)
-		out:close() 	
+		local written = out:write(s)
+		local closed = out:close()
+		if not written or not closed then
+			return 'Failed to update '..htmlFile
+		end
 		log3('Created ' .. htmlFile)
-		return nil
+	else
+		log('Copied ' .. htmlFile .. ' unchanged, it does not contain coronaHtml5App.bin')
 	end
-	return "Invalid "..htmlFile
+	return nil
 end
 
 --
@@ -538,6 +561,19 @@ function webPackageApp( options )
 			end
 		end
 		template = pathJoin(coronaRoot , 'Resources', 'webtemplate.zip')
+	end
+
+	-- sanity check
+	local archivesize = lfs.attributes (template, "size")
+	if archivesize == nil or archivesize == 0 then
+		return 'Failed to open template: ' .. template .. '\n'
+			.. 'The file is missing or empty. Build a template with platform/emscripten/gmake/build_template.sh and copy platform/emscripten/webtemplate.zip there, '
+			.. 'or set "webtemplate" in the build arguments of CoronaBuilder to the path of a template.'
+	end
+
+	-- the zip commands run in other folders
+	if not windows and args.dstDir:sub(1, 1) ~= dirSeparator then
+		args.dstDir = pathJoin(lfs.currentdir(), args.dstDir)
 	end
 
 	-- read settings
@@ -585,12 +621,6 @@ function webPackageApp( options )
 	end
 	log3('Template folder: ' .. templateFolder)
 
-	-- sanity check
-	local archivesize = lfs.attributes (template, "size")
-	if archivesize == nil or archivesize == 0 then
-		return 'Failed to open template: ' .. template
-	end
-
 	local ret = unzip(template, templateFolder)
 	if ret ~= 0 then
 		return 'Failed to unpack template ' .. template .. ' to ' .. templateFolder ..  ', err=' .. ret
@@ -627,33 +657,29 @@ function webPackageApp( options )
 		log('Builder used custom template')
 	end
 
-	local function copyHtmlTemplateFile(srcFileName, dstFileName, skipIfExists)
+	local function copyHtmlTemplateFile(srcFileName, dstFileName)
 		local destinationFile = pathJoin(webappFolder, dstFileName)
-		if skipIfExists and file_exists(dstFileName) then
-			log('Using existing ', dstFileName)
-		else
-			local templateFile = pathJoin(templateFolder, 'html', srcFileName)
-			local ret = copyFile(templateFile, destinationFile)
-			if not ret then
-					return "Failed to copy " .. templateFile .. ' to ' .. destinationFile
-			end
-			log3("Copied " .. templateFile .. ' to ' .. destinationFile)
+		local templateFile = pathJoin(templateFolder, 'html', srcFileName)
+		local ret = copyFile(templateFile, destinationFile)
+		if not ret then
+				return "Failed to copy " .. templateFile .. ' to ' .. destinationFile
 		end
+		log3("Copied " .. templateFile .. ' to ' .. destinationFile)
 	end
 
 	-- copy html template files
 	local err
-	err = copyHtmlTemplateFile('index.html', 'index.html', true)
+	err = copyHtmlTemplateFile('index.html', 'index.html')
 	if err then
 		return err
 	end
 
-	err = copyHtmlTemplateFile('index-nosplash.html', 'index-nosplash.html', true)
+	err = copyHtmlTemplateFile('index-nosplash.html', 'index-nosplash.html')
 	if err then
 		return err
 	end
 
-	local err = copyHtmlTemplateFile('index-debug.html', 'index-debug.html', true)
+	local err = copyHtmlTemplateFile('index-debug.html', 'index-debug.html')
 	if err then
 		return err
 	end
@@ -674,6 +700,10 @@ function webPackageApp( options )
 		return "Failed to copy " .. args.srcDir .. ' to ' .. appFolder
 	end
 	log3("Copied " .. args.srcDir .. ' to ' .. appFolder)
+
+	if not file_exists(pathJoin(appFolder, 'main.lua')) and not file_exists(pathJoin(appFolder, 'main.lu')) then
+		return 'Failed to find main.lua in ' .. args.srcDir
+	end
 
 	if args.useStandartResources then
 		local ret = copyDir( pathJoin(templateFolder, 'res_widget'), appFolder )
@@ -771,28 +801,28 @@ function webPackageApp( options )
 
 	-- seek loadPackage({"files":[{"audio":0,"start":0,"crunched":0,"end":359,"filename":"/main.lua"},{"audio":0,"start":359,"crunched":0,"end":718,"filename":"/zzz/main.lua"}],"remote_package_size":718,"package_uuid":"be67bd33-1e30-46ab-85c8-ab4d3f06cf1d"})
 	local count
- 	src, count = src:gsub('loadPackage%b()', loadPackage, 1)
+ 	src, count = src:gsub('loadPackage%b()', escapeReplacement(loadPackage), 1)
  	if count < 1 then
 		return 'Source .js file does not contain loadPackage(...)';
  	end
 
 	-- seek Module["FS_createPath"]("/","CORONA_FOLDER_PLACEHOLDER",true,true);
- 	src, count = src:gsub("Module%['FS_createPath']%b();", createPaths, 1)
+ 	src, count = src:gsub("Module%['FS_createPath']%b();", escapeReplacement(createPaths), 1)
  	if count < 1 then
-	 	src, count = src:gsub('Module%["FS_createPath"]%b();', createPaths, 1)
+	 	src, count = src:gsub('Module%["FS_createPath"]%b();', escapeReplacement(createPaths), 1)
 	 	if count < 1 then
 			return 'Source .js file does not contain FS_createPath()';
 		end
  	end
 
  	-- rename .data
- 	src, count = src:gsub('coronaHtml5App.data', args.applicationName .. ".data")
+ 	src, count = src:gsub('coronaHtml5App.data', escapeReplacement(args.applicationName .. ".data"))
  	if count < 1 then
 		return 'Source .js file does not contain coronaHtml5App.data';
  	end
 
  	-- rename .wasm
- 	src, count = src:gsub('coronaHtml5App.wasm', args.applicationName .. ".wasm")
+ 	src, count = src:gsub('coronaHtml5App.wasm', escapeReplacement(args.applicationName .. ".wasm"))
  	if count < 1 then
 		return 'Source .js file does not contain coronaHtml5App.wasm';
  	end
@@ -809,14 +839,15 @@ function webPackageApp( options )
 
 	-- make index.html 
 	local err = makeHtmlFile("index")
-	if (res ~= nil) then return res end
+	if (err ~= nil) then return err end
 	err = makeHtmlFile("index-debug")
-	if (res ~= nil) then return res end
+	if (err ~= nil) then return err end
 	err = makeHtmlFile("index-nosplash")
-	if (res ~= nil) then return res end
+	if (err ~= nil) then return err end
 
 	-- compress .js & .wasm into .bin
-	gzip(webappFolder, args.applicationName , {'.js', '.wasm'}, args.applicationName .. '.bin')
+	err = gzip(webappFolder, args.applicationName , {'.js', '.wasm'}, args.applicationName .. '.bin')
+	if (err ~= nil) then return err end
 	log3('Created ' .. args.applicationName .. '.bin')
 	--
 	-- build FB Instant app
@@ -867,7 +898,7 @@ function webPackageApp( options )
 		fi:close()
 
 		local count
- 		s, count = s:gsub('coronaHtml5App.data', args.applicationName .. ".data", 1)
+ 		s, count = s:gsub('coronaHtml5App.data', escapeReplacement(args.applicationName .. ".data"), 1)
 		if count > 0 then
 			-- rewrite file
 			local out = io.open(src, "wb");

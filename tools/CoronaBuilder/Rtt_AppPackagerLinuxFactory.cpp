@@ -60,7 +60,21 @@ namespace Rtt
 		}
 		lua_pop(L, 1);
 
-		result = new LinuxAppPackagerParams(appName,
+		String linuxwebview;
+		lua_getfield(L, index, "linuxwebview");
+		if(lua_type(L, -1) == LUA_TSTRING)
+		{
+			linuxwebview.Set(lua_tostring(L, -1));
+		}
+		lua_pop(L, 1);
+
+#if defined(Rtt_LINUX_ENV)
+		String appFileName;
+		PlatformAppPackager::EscapeFileName(appName, appFileName);
+		appName = appFileName.GetString();
+#endif
+
+		LinuxAppPackagerParams *linuxParams = new LinuxAppPackagerParams(appName,
 		                                    version,
 		                                    NULL,
 		                                    NULL,
@@ -76,7 +90,8 @@ namespace Rtt
 		                                    true,
 		                                    linuxtemplate.GetString(),
 		                                    includeStandardResources, false, false);
-
+		linuxParams->SetWebViewFolder(linuxwebview.GetString());
+		result = linuxParams;
 
 		if ( ! result )
 		{

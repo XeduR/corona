@@ -1,10 +1,20 @@
-#!/bin/sh
+#!/bin/bash
 
 path=$(dirname "$0")
 CORONA_PROJECT_DIR=$1
 OUTPUT_HTML=$2
 CONFIG=$3
-BIN_DIR=$path/../../../bin/mac
+
+TOOLS=mac
+MAKE_JOBS=
+if [ "$(uname -s)" = "Linux" ]
+then
+	TOOLS=linux
+	MAKE_JOBS=-j$(nproc)
+fi
+
+# The messages below use \t, which bash prints as a tab only with this option.
+shopt -s xpg_echo
 
 # -----------------------------------------------------------------------------
 
@@ -96,26 +106,43 @@ echo "\t Tmp dir = '$TMP_DIR'"
 
 pushd $path > /dev/null
 
+	BIN_DIR=$path/../../../bin/$TOOLS
+	PROGRAM_DIR=$BIN_DIR
+	MAKE_PROGRAMS=()
+
+	if [ ! -x "$BIN_DIR/lua" ] || [ ! -x "$BIN_DIR/luac" ] || [ ! -x "$BIN_DIR/car" ]
+	then
+		# A checkout can have the programs without their executable bit
+		PROGRAM_DIR=$(mktemp -d)
+		checkError
+		trap 'rm -rf "$PROGRAM_DIR"' EXIT
+
+		cp "$BIN_DIR/lua" "$BIN_DIR/luac" "$BIN_DIR/car" "$PROGRAM_DIR" && chmod +x "$PROGRAM_DIR"/*
+		checkError
+
+		MAKE_PROGRAMS=(LUA_TO_NATIVE_BIN="$PROGRAM_DIR" LUA2C_BIN="$PROGRAM_DIR")
+	fi
+
 	echo " "
 	echo "Building Corona libraries:"
 
 	echo '\t' make AR=emar CC=emcc CXX=em++ verbose=1 config="$CONFIG" CXXFLAGS="-s USE_SDL=2"
-	make AR=emar CC=emcc CXX=em++ verbose=1 config="$CONFIG" CXXFLAGS="-s USE_SDL=2 -I\"$path/hack_includes\""
+	make $MAKE_JOBS AR=emar CC=emcc CXX=em++ verbose=1 config="$CONFIG" CXXFLAGS="-s USE_SDL=2 -I\"$path/hack_includes\"" "${MAKE_PROGRAMS[@]}"
 	checkError
 
 	echo " "
 	echo "Copying project files:"
-	BIN_DIR=$path/../../../bin/mac
-	echo '\t' "$BIN_DIR/CopyResources.sh" $CONFIG "$CORONA_PROJECT_DIR" "$TMP_DIR" "$BIN_DIR"
-	"$BIN_DIR/CopyResources.sh" $CONFIG "$CORONA_PROJECT_DIR" "$TMP_DIR" --preserve "$BIN_DIR"
+	echo '\t' "$BIN_DIR/CopyResources.sh" $CONFIG "$CORONA_PROJECT_DIR" "$TMP_DIR" "$PROGRAM_DIR"
+	/bin/bash "$BIN_DIR/CopyResources.sh" $CONFIG "$CORONA_PROJECT_DIR" "$TMP_DIR" --preserve "$PROGRAM_DIR"
 	checkError
 
 	if [[ -n $(find "$TMP_DIR" -mindepth 1 -maxdepth 1 -iname "*.lu") ]]
 	then
 		echo " "
 		echo "Generate resource.car:"
-		find "$TMP_DIR" -mindepth 1 -maxdepth 1 -iname "*.lu" | "$path"/../../../bin/mac/car -f - "$TMP_DIR/resource.car"
+		find "$TMP_DIR" -mindepth 1 -maxdepth 1 -iname "*.lu" | "$PROGRAM_DIR/car" -f - "$TMP_DIR/resource.car"
 		checkError
+
 		find "$TMP_DIR" -mindepth 1 -maxdepth 1 -iname "*.lu" -print0 | xargs -0 rm -f 
 		checkError
 	else
@@ -139,5 +166,5 @@ pushd $path > /dev/null
 	# popd > /dev/null
 	# echo '\t' "\"$EMSCRIPTEN_ROOT/emrun\" \"$FULL_OUTPUT_PATH\""
 
-popd $path > /dev/null
+popd > /dev/null
 

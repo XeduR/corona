@@ -3,6 +3,16 @@ UPPER_CONFIG = $(shell echo $(config) | tr '[:lower:]' '[:upper:]')
 
 ROOT = ../..
 
+TOOLS = ../../../bin/mac
+LUA_TO_NATIVE = ../../android/ndk/lua_to_native.sh
+LUA_TO_NATIVE_BIN =
+ifeq ($(shell uname -s),Linux)
+  TOOLS = ../../../bin/linux
+  LUA_TO_NATIVE = ../../linux/lua_to_native.sh
+  LUA_TO_NATIVE_BIN = linux
+endif
+LUA2C_BIN = $(TOOLS)
+
 SRCS =	../shell.lua \
 		$(ROOT)/resources/init.lua \
 		$(ROOT)/../external/lpeg/re.lua \
@@ -147,7 +157,7 @@ CPPS = $(patsubst %.lua, ../lua/%.cpp, $(notdir $(SRCS)))
 define ruletemp
 $(patsubst %.lua, ../lua/%.cpp, $(notdir $(1))): $(1)
 	@mkdir -p ../lua
-	@BUILD_CONFIG=$(UPPER_CONFIG) ../../android/ndk/lua_to_native.sh $$< ../lua/ # $$@
+	@BUILD_CONFIG=$(UPPER_CONFIG) /bin/bash $(LUA_TO_NATIVE) $$< ../lua/ $(LUA_TO_NATIVE_BIN) # $$@
 endef
 
 $(foreach src, $(SRCS), $(eval $(call ruletemp, $(src))) )
@@ -166,7 +176,7 @@ SOCKET_DST = $(patsubst %, ../lua/socket/%.c, $(SOCKET_FILES))
 
 ../lua/socket/%.c : ../../../external/luasocket/src/%.lua
 	@mkdir -p ../lua/socket/
-	@../../../bin/mac/lua2c.sh $< ../lua/socket/. $(UPPER_CONFIG) ../../../bin/mac
+	@/bin/bash $(TOOLS)/lua2c.sh $< ../lua/socket/. $(UPPER_CONFIG) $(LUA2C_BIN)
 
 # aggregate target
 

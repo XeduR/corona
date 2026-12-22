@@ -389,6 +389,12 @@ if buildProperties then
 	end
 end
 
+-- In "strings.xml" a "?" in front starts a reference.
+strings["app_name"] = strings["app_name"]:gsub("^%?", "\\?")
+
+-- The replace() function below passes the value to gsub(), where "%%" stands for "%". A "%" on its own gets a second one.
+strings["app_name"] = strings["app_name"]:gsub("%%%%?", "%%%%")
+
 
 ----------------------------------------------------------------------------------------------------
 -- Fetch "build.settings" information.

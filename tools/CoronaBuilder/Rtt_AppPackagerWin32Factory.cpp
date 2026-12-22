@@ -14,8 +14,6 @@
 #include "Rtt_Win32AppPackager.h"
 #include "Rtt_Win32AppPackagerParams.h"
 
-#include "WinString.h"
-
 #include <string.h>
 #include <ctype.h>
 
@@ -59,8 +57,6 @@ AppPackagerFactory::CreatePackagerParamsWin32(
 			// if you increase the number of lua_getfield() calls!!!
 			lua_checkstack( L, 5 );
 			int top = lua_gettop( L );
-
-			const char *resourcePath = GetResourceDirectoryWin();
 
 			bool isDistributionBuild = false;
 
@@ -131,15 +127,11 @@ AppPackagerFactory::CreatePackagerParamsWin32(
 
 			// Configure the Win32 app packager's parameters.
 			Rtt::Win32AppPackagerParams::CoreSettings paramsSettings{};
-			WinString appNameTranscoder(appName);
-			paramsSettings.AppName = appNameTranscoder.GetUTF8();
+			paramsSettings.AppName = appName;
+			paramsSettings.VersionString = versionString;
 
-			WinString versionStringTranscoder(versionString);
-			paramsSettings.VersionString = versionStringTranscoder.GetUTF8();
-
-			WinString destinationDirectoryPathTranscoder(dstPath);
 			String destinationDirectoryPathStr;
-			destinationDirectoryPathStr.Set(destinationDirectoryPathTranscoder.GetUTF8());
+			destinationDirectoryPathStr.Set(dstPath);
 			String lastPathComponent = destinationDirectoryPathStr.GetLastPathComponent();
 			String appDirName = paramsSettings.AppName;
 			appDirName.Append(".win32");
@@ -149,33 +141,22 @@ AppPackagerFactory::CreatePackagerParamsWin32(
 			}
 			paramsSettings.DestinationDirectoryPath = destinationDirectoryPathStr;
 
-			WinString sourceDirectoryPathTranscoder(projectPath);
-			paramsSettings.SourceDirectoryPath = sourceDirectoryPathTranscoder.GetUTF8();
+			paramsSettings.SourceDirectoryPath = projectPath;
 
-			WinString stringTranscoder;
 			Rtt::Win32AppPackagerParams *params = new Win32AppPackagerParams(paramsSettings);
 
-			stringTranscoder.SetUTF8(exeFileName);
-			params->SetExeFileName(stringTranscoder.GetUTF8());
-
-			stringTranscoder.SetUTF8(companyName);
-			params->SetCompanyName(stringTranscoder.GetUTF8());
-
-			stringTranscoder.SetUTF8(copyright);
-			params->SetCopyrightString(stringTranscoder.GetUTF8());
-
-			stringTranscoder.SetUTF8(appDescription);
-			params->SetAppDescription(stringTranscoder.GetUTF8());
+			params->SetExeFileName(exeFileName);
+			params->SetCompanyName(companyName);
+			params->SetCopyrightString(copyright);
+			params->SetAppDescription(appDescription);
 
 			params->SetIncludeBuildSettings(true);
 			params->SetStripDebug(true);
 
 			params->SetRuntime(NULL); // NEEDSWORK:  runtimeEnvironmentPointer->GetRuntime());
 
-			WinString projectDirectoryPath = projectPath;
 			String utf8BuildSettingsPath;
-
-			utf8BuildSettingsPath.Set(projectDirectoryPath.GetUTF8());
+			utf8BuildSettingsPath.Set(projectPath);
 			utf8BuildSettingsPath.AppendPathComponent("build.settings");
 			params->SetBuildSettingsPath(utf8BuildSettingsPath.GetString());
 

@@ -109,6 +109,7 @@ settings =
 		osx = { "", },
 		macos = { "", },
 		win32 = { "", },
+		linux = { "", },
 		tvos = { "", },
 		web = { "", },
 		all = { "" },
@@ -322,6 +323,11 @@ settings =
 	win32 = {
 		preferenceStorage = "",
 		singleInstance = true,
+	},
+
+	linux = {
+		singleInstance = true,
+		webView = true,
 	},
 
 	nxs = {

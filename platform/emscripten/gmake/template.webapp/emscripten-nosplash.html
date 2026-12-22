@@ -178,7 +178,7 @@ k.p.toString(16)+", data=0x"+p.toString(16)))}return m};t.L=function(a){this.j=a
     </script>
     <script>
           Module.setStatus('Downloading application...', 0, 0);
-    			Module.locateFile = function (path) { return Module.hasOwnProperty(path) ? Module[path] : path; }
+    			Module.locateFile = function (path) { return Module.wasmUrl && /\.wasm$/.test(path) ? Module.wasmUrl : encodeURIComponent(path); }
 			    var xml = new XMLHttpRequest();
 			    xml.onreadystatechange = function () {
 				    switch (this.readyState) {
@@ -190,17 +190,18 @@ k.p.toString(16)+", data=0x"+p.toString(16)))}return m};t.L=function(a){this.j=a
 							    var filenames = unzip.getFilenames();
 							    for (var i = 0; i < filenames.length; i++) {
 								    var uncompressed = unzip.decompress(filenames[i]);
-								    if (filenames[i].indexOf('.js') > 0) {
+								    if (/\.js$/.test(filenames[i])) {
 									    var blob = new Blob([uncompressed], { type: "application/javascript" });
 									    var url = URL.createObjectURL(blob);
 									    var app = document.createElement('script');
 									    app.setAttribute('src', url);
 									    document.head.appendChild(app);
 								    }
-								    else if (filenames[i].indexOf('.wasm') > 0) {
+								    else if (/\.wasm$/.test(filenames[i])) {
 									    var blob = new Blob([uncompressed], { type: "application/wasm" });
 									    var url = URL.createObjectURL(blob);
-									    Module[filenames[i]] = url;		// save blob for locateFile
+									    // the encoding of the names in the archive depends on the program that made it
+									    Module.wasmUrl = url;		// save blob for locateFile
 								    }
 							    }
 						    }
@@ -210,7 +211,7 @@ k.p.toString(16)+", data=0x"+p.toString(16)))}return m};t.L=function(a){this.j=a
 						    break;
 				    }
 			    };
-          xml.open('GET', "coronaHtml5App.bin", true);
+          xml.open('GET', encodeURIComponent("coronaHtml5App.bin"), true);
           xml.responseType = 'arraybuffer';
           xml.send(null);
     </script>

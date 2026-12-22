@@ -232,11 +232,8 @@ platform/mac/CoronaLiveServer/openssl
 platform/linux/lua
 platform/linux/linux_rtt.txt
 platform/linux/linuxtemplate.tar.gz
-platform/linux/raspbiantemplate.tar.gz
 platform/linux/rtt.mk
-platform/linux/rtt_arm.mk
 platform/linux/deb/
-platform/linux/deb_arm/
 
 tools/node-post
 # ignore abandoned, prototyes and closed source
@@ -276,6 +273,7 @@ commit-email.sh
 platform/resources/iostemplate
 platform/tvos/license.ccdata
 platform/resources/nxtemplate
+platform/resources/win32template.zip
 
 platform/iphone/*.tar.bz
 platform/tvos/*.tar.bz

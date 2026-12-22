@@ -32,8 +32,10 @@ class Rtt_HTTPServer
 {
 	std::thread fServerThread;
 	std::string fServerAddress;
+	int fPort;
 
 	void OnRequest(evhttp_request *req);
+	bool IsOwnHost(evhttp_request *req) const;
 
 	void ServerThread();
 

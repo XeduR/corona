@@ -283,6 +283,33 @@ CoronaBuilder::Usage( const char *arg0 )
 		"\targsFile can be a JSON file or a Lua file. JSON is assumed by default.\n"
 		"\targsFile can also be '-' in which case stdin is assumed.\n"
 		"\n"
+		"\tplatform can be one of:"
+#if defined(CORONABUILDER_IOS)
+		" ios"
+#endif
+#if defined(CORONABUILDER_TVOS)
+		" tvos"
+#endif
+#if defined(CORONABUILDER_OSX)
+		" macos"
+#endif
+#if defined(CORONABUILDER_ANDROID)
+		" android"
+#endif
+#if defined(CORONABUILDER_WIN32)
+		" win32"
+#endif
+#if defined(CORONABUILDER_HTML5)
+		" html5"
+#endif
+#if defined(CORONABUILDER_LINUX)
+		" linux"
+#endif
+		"\n"
+#if defined(CORONABUILDER_WIN32)
+		"\twin32 also takes exeFileName, versionString, companyName, copyright and appDescription.\n"
+#endif
+		"\n"
 		"\tBelow is an example of an args file in Lua:\n"
 		"\t\tlocal params =\n"
 		"\t\t{\n"

@@ -29,6 +29,9 @@
 #endif
 #elif defined(Rtt_LINUX_ENV)
 //  #include <uuid/uuid.h>
+	#include "Rtt_LinuxBuildThread.h"
+	#include "Rtt_LinuxWindowsPaths.h"
+	#include <filesystem>
 	#include <unistd.h>
 #else
 #	include <copyfile.h>
@@ -42,12 +45,16 @@
 #   ifdef Rtt_WIN_ENV
 #	    include "Rtt_WinConsolePlatform.h"
 #   endif
+#endif
+
+#if defined( Rtt_NO_GUI ) || defined( Rtt_LINUX_ENV )
 #	include "Rtt_HTTPClient.h"
 #endif
 
 #include "Rtt_MCrypto.h"
 #include "Rtt_FileSystem.h"
 
+#include <algorithm>
 #include <string>
 #include <string.h>
 #include <time.h>
@@ -87,7 +94,6 @@ Rtt_EXPORT int Rtt_LuaCompile(lua_State *L, int numSources, const char** sources
 
 // ----------------------------------------------------------------------------
 
-#define kDefaultNumBytes 128
 
 AppPackagerParams::AppPackagerParams( const char* appName, 
 	const char* version,
@@ -263,12 +269,39 @@ PlatformAppPackager::PlatformAppPackager( const MPlatformServices& services,
 	fCustomBuildId.Set( "" );
 	fGlobalCustomBuildId.Set( "" );
 	fAppSettingsCustomBuildId.Set( "" );
+
+#if defined(Rtt_LINUX_ENV)
+	LinuxBuildThread::RegisterCommands( fVM );
+#endif
 }
 
 PlatformAppPackager::~PlatformAppPackager()
 {
 	Lua::Delete( fVM );
 }
+
+#if !defined(Rtt_WIN_ENV) || defined(Rtt_LINUX_ENV)
+// Inside single quotes the shell takes every character as it is.
+static std::string
+QuoteForShell( const char *argument )
+{
+	std::string result( "'" );
+
+	for ( const char *c = argument; *c; c++ )
+	{
+		if ( '\'' == *c )
+		{
+			result.append( "'\\''" );
+		}
+		else
+		{
+			result.push_back( *c );
+		}
+	}
+
+	return result.append( "'" );
+}
+#endif
 
 bool
 PlatformAppPackager::mkdir( const char *sDir )
@@ -284,11 +317,9 @@ PlatformAppPackager::mkdir( const char *sDir )
 		hasSucceeded = true;
 	}
 #else
-	const char kCmdFormat[] = "mkdir -p \"%s\"";
-	char cmd[kDefaultNumBytes]; 
-	Rtt_ASSERT( kDefaultNumBytes > ( sizeof( kCmdFormat ) + strlen( sDir ) ) );
-	snprintf( cmd, kDefaultNumBytes, kCmdFormat, sDir );
-    int result = system( cmd );
+	std::string cmd( "mkdir -p " );
+	cmd.append( QuoteForShell( sDir ) );
+    int result = system( cmd.c_str() );
 	if (0 == result)
 	{
 		hasSucceeded = true;
@@ -328,9 +359,9 @@ PlatformAppPackager::rmdir( const char *sDir )
 	result = Interop::Ipc::CommandLine::RunShellCommandUntilExit(utf16CommandLine.c_str()).GetExitCode();
 #endif
 #else
-	char cmd[kDefaultNumBytes];
-	snprintf( cmd, kDefaultNumBytes, "rm -rf \"%s\"", sDir );
-    result = system( cmd );
+	std::string cmd( "rm -rf " );
+	cmd.append( QuoteForShell( sDir ) );
+    result = system( cmd.c_str() );
 #endif
 
 	return (0 == result);
@@ -643,6 +674,13 @@ CompileScriptsInDirectory( lua_State *L, AppPackagerParams& params, const char *
 
 							params.SetBuildMessage("Build stopped");
 						}
+#elif defined(Rtt_LINUX_ENV)
+						if (LinuxBuildThread::IsStopRequested())
+						{
+							result = false;
+
+							params.SetBuildMessage("Build stopped");
+						}
 #endif
 
 
@@ -689,13 +727,10 @@ static std::string GenerateUUID()
 	RpcStringFreeA((RPC_CSTR*)&str);
 	return ret;
 #elif Rtt_LINUX_ENV
-// FIXME
-//	uuid_t id;
-//	uuid_generate(id);
-//	char outc[100];
-//	uuid_unparse(id, outc);
-//	return std::string(outc);
-	return "";
+	std::string uuid;
+	std::ifstream file("/proc/sys/kernel/random/uuid");
+	std::getline(file, uuid);
+	return uuid;
 #else
 	static_assert(0, "Fix me");
 #endif
@@ -704,10 +739,10 @@ static std::string GenerateUUID()
 static void
 trimString(std::string& s)
 {
-	size_t p = s.find_first_not_of(" \t");
+	size_t p = s.find_first_not_of(" \t\r");
 	s.erase(0, p);
 
-	p = s.find_last_not_of(" \t");
+	p = s.find_last_not_of(" \t\r");
 	if (std::string::npos != p)
 		s.erase(p+1);
 }
@@ -763,9 +798,9 @@ ReplaceMainLuaWithLiveDebug( lua_State *L, AppPackagerParams& params, const char
 			}
 			else if(k == sPort)
 			{
-				long nPort = std::stol(v);
-				if(nPort>0)
-					port = v;
+				long nPort = strtol(v.c_str(), NULL, 10);
+				if(nPort>0 && nPort<=65535)
+					port = std::to_string(nPort);
 			}
 			else if(k == sProjectKey)
 			{
@@ -797,6 +832,7 @@ ReplaceMainLuaWithLiveDebug( lua_State *L, AppPackagerParams& params, const char
 
 		std::string generatedKey = GenerateUUID();
 
+		res = res && !generatedKey.empty();
 		res = res && (out<<sProjectKey<<" = "<<generatedKey<<std::endl);
 		res = res && (out<<"#"<<sPort<<" ="<<std::endl);
 		res = res && (out<<"#"<<sAddress<<" ="<<std::endl);
@@ -1177,7 +1213,32 @@ PlatformAppPackager::CopyDirectoryTree( const PlatformAppPackager::CopyDirectory
 			}
 		}
 #elif defined(Rtt_LINUX_ENV)
+		// Only the Windows packager gets here. The project folder counts as a folder in the root of a drive, so no folder above it matches.
 		bool shouldCopyFile = true;
+		size_t projectNameOffset = std::string( settings.SourceDirectoryPath ).find_last_not_of( '/' );
+		projectNameOffset = utf8SourceFilePath.rfind( '/', projectNameOffset );
+		projectNameOffset = ( std::string::npos == projectNameOffset ) ? 0 : projectNameOffset + 1;
+		const std::string windowsFilePath = "C:/" + utf8SourceFilePath.substr( projectNameOffset );
+
+		int excludePatternCount = settings.ExcludeFilePatternArray ? settings.ExcludeFilePatternArray->Length() : 0;
+		for ( int index = 0; shouldCopyFile && index < excludePatternCount; index++ )
+		{
+			std::string pattern( (*settings.ExcludeFilePatternArray)[index] );
+			std::replace( pattern.begin(), pattern.end(), '\\', '/' );
+
+			size_t offset = 0;
+			while ( shouldCopyFile && offset < windowsFilePath.length() )
+			{
+				shouldCopyFile = !MatchesWindowsPathSpec( windowsFilePath.substr( offset ), pattern );
+
+				size_t separatorOffset = windowsFilePath.find( '/', offset );
+				if ( std::string::npos == separatorOffset )
+				{
+					break;
+				}
+				offset = separatorOffset + 1;
+			}
+		}
 #else
 		// Determine if the file should be copied or not based on the given exclusion filters.
 		bool shouldCopyFile = true;
@@ -1262,6 +1323,27 @@ PlatformAppPackager::CopyDirectoryTree( const PlatformAppPackager::CopyDirectory
 				// Failed to convert the destination path to UTF-16.
 				std::string message( "Failed to convert the following file path to UTF-16:\n   " );
 				message.append( utf8DestinationFilePath.c_str() );
+				settings.ParamsPointer->SetBuildMessage( message.c_str() );
+				wasSuccessful = false;
+			}
+#elif defined(Rtt_LINUX_ENV)
+			std::error_code errorCode;
+			std::filesystem::path destinationFilePath( utf8DestinationFilePath );
+			std::filesystem::create_directories( destinationFilePath.parent_path(), errorCode );
+			if ( !errorCode )
+			{
+				std::filesystem::copy_file(
+						utf8SourceFilePath, destinationFilePath,
+						std::filesystem::copy_options::overwrite_existing, errorCode );
+			}
+			if ( errorCode )
+			{
+				std::string message( "Failed to copy file:\n   " );
+				message.append( utf8SourceFilePath.c_str() + sourceDirectoryPathLength + 1 );
+				message.append( "\n\nTo destination directory:\n   " );
+				message.append( settings.DestinationDirectoryPath );
+				message.append( "\n\nReason:\n   " );
+				message.append( errorCode.message() );
 				settings.ParamsPointer->SetBuildMessage( message.c_str() );
 				wasSuccessful = false;
 			}
@@ -1372,7 +1454,7 @@ PlatformAppPackager::UnzipPlugins( AppPackagerParams *params, Runtime *runtime, 
 }
 #endif
 
-#if defined( Rtt_NO_GUI )
+#if defined( Rtt_NO_GUI ) || defined( Rtt_LINUX_ENV )
 
 // Forward declaration for the compiled BuilderPluginDownloader.lua bytecode loader.
 // The symbol is provided by the CoronaBuilder link unit (same pattern as Rtt_DownloadPluginsMain.cpp).
@@ -1419,7 +1501,7 @@ PlatformAppPackager::DownloadPluginsHeadless(
 	// Call DownloadPluginsMain(args, user, buildYear, buildRevision).
 	// args table layout (1-indexed in Lua):
 	//   [1] = "download"            (subcommand)
-	//   [2] = platform              ("win32" or "osx")
+	//   [2] = platform              ("win32", "osx" or "linux")
 	//   [3] = buildSettingsPath     (path to build.settings)
 	//   [4] = destinationPath       (where plugin files are extracted)
 	lua_getglobal( L, "DownloadPluginsMain" );
@@ -1467,7 +1549,7 @@ PlatformAppPackager::DownloadPluginsHeadless(
 	return success;
 }
 
-#endif // Rtt_NO_GUI
+#endif // Rtt_NO_GUI || Rtt_LINUX_ENV
 
 int
 PlatformAppPackager::OpenBuildSettings( const char * srcDir )
@@ -1875,6 +1957,47 @@ PlatformAppPackager::EscapeStringForAndroid( const char *sourceString, String &t
 		}
 	}
 }
+
+#if defined( Rtt_LINUX_ENV )
+
+std::string
+PlatformAppPackager::GetProjectAsOutputError( const std::string &projectFolder, const std::string &appFolder )
+{
+	std::error_code errorCode;
+	if ( ! std::filesystem::equivalent( projectFolder, appFolder, errorCode ) )
+	{
+		return "";
+	}
+
+	return "The build would delete the project, because the project is in the folder that the app is built to:\n   " + appFolder
+		+ "\nPlease choose another destination directory or another application name.";
+}
+
+std::string
+PlatformAppPackager::GetOutputInProjectError( const std::string &projectFolder, const std::string &outputFolder )
+{
+	namespace fs = std::filesystem;
+	std::error_code errorCode;
+
+	// The folders at the end of the path can be missing.
+	for ( fs::path path = fs::weakly_canonical( fs::absolute( outputFolder, errorCode ), errorCode ); ! path.empty(); path = path.parent_path() )
+	{
+		if ( fs::equivalent( path, projectFolder, errorCode ) )
+		{
+			return "The app cannot be built into the project, because the build copies the project into the app:\n   " + outputFolder
+				+ "\nPlease choose another destination directory.";
+		}
+
+		if ( ! path.has_relative_path() )
+		{
+			break;
+		}
+	}
+
+	return "";
+}
+
+#endif
 
 /// Copies the source string's characters to the target string, escaping characters that need to be
 /// escaped to be a valid file name on Windows or OS X.

@@ -29,6 +29,9 @@
 #if defined(CORONABUILDER_HTML5)
 #include "Rtt_WebAppPackager.h"
 #endif
+#if defined(Rtt_LINUX_ENV)
+#include "Rtt_LinuxUtils.h"
+#endif
 #if defined(CORONABUILDER_LINUX)
 #include "Rtt_LinuxAppPackager.h"
 #endif
@@ -394,6 +397,9 @@ AppPackagerFactory::GetResourceDirectory() const
 	return GetResourceDirectoryOSX();
 #elif defined(Rtt_WIN_ENV)
 	return GetResourceDirectoryWin();
+#elif defined(Rtt_LINUX_ENV)
+	static const std::string resourceDir = std::string(GetStartupPath(NULL)) + "/Resources";
+	return resourceDir.c_str();
 #endif
 }
 

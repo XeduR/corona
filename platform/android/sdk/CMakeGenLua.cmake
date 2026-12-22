@@ -70,26 +70,7 @@ elseif(CMAKE_HOST_SYSTEM_NAME MATCHES "Darwin")
 
 elseif(CMAKE_HOST_SYSTEM_NAME MATCHES "Linux")
 
-	# Host lua/luac (not the Android NDK-built liblua). Prefer a locally built
-	# interpreter: bin/linux/lua currently needs an old libreadline.so.7.
-	set(CORONA_LINUX_LUA_BIN_DIR "")
-	foreach(_dir "${CORONA_ROOT}/build" "${CORONA_ROOT}/bin/linux")
-		if(EXISTS "${_dir}/lua" AND EXISTS "${_dir}/luac")
-			execute_process(
-				COMMAND "${_dir}/lua" -v
-				RESULT_VARIABLE _lua_ok
-				OUTPUT_QUIET
-				ERROR_QUIET
-			)
-			if(_lua_ok EQUAL 0)
-				set(CORONA_LINUX_LUA_BIN_DIR "${_dir}")
-				break()
-			endif()
-		endif()
-	endforeach()
-	if(CORONA_LINUX_LUA_BIN_DIR STREQUAL "")
-		message(FATAL_ERROR "Host lua/luac not found or not runnable. Build Solar2D for Linux first so ${CORONA_ROOT}/build/lua exists.")
-	endif()
+	set(CORONA_LINUX_LUA_BIN_DIR "${CORONA_ROOT}/bin/linux")
 
 	function(lua_2_cpp LUA_FILE)
 		if(DEFINED ARGV1)

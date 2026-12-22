@@ -34,7 +34,10 @@ namespace Rtt
 			}
 			~IndexArray()
 			{
-				Rtt_DELETE( fElements );
+				if ( fElements )
+				{
+					Rtt_FREE( fElements );
+				}
 			}
 
 			unsigned int Length() const

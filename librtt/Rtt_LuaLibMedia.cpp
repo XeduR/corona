@@ -123,12 +123,30 @@ newEventSound( lua_State *L )
 	return 1;
 }
 
+static PlatformAudioPlayer *
+GetAudioPlayer( lua_State *L, const char *functionName )
+{
+	const MPlatform& platform = LuaContext::GetRuntime( L )->Platform();
+	PlatformAudioPlayer* player = platform.GetAudioPlayer( LuaContext::GetRuntime( L )->VMContext().LuaState() );
+
+	if ( ! player )
+	{
+		CoronaLuaWarning( L, "media.%s() is not supported on this platform", functionName );
+	}
+
+	return player;
+}
+
 // media.playSound( file [, baseDir] [, isLooping OR onComplete] )
 static int
 playSound( lua_State *L )
 {
 	const MPlatform& platform = LuaContext::GetRuntime( L )->Platform();
-	PlatformAudioPlayer* player = platform.GetAudioPlayer( LuaContext::GetRuntime( L )->VMContext().LuaState() );
+	PlatformAudioPlayer* player = GetAudioPlayer( L, "playSound" );
+	if ( ! player )
+	{
+		return 0;
+	}
 
 	int nextArg = 2;
 
@@ -173,9 +191,11 @@ playSound( lua_State *L )
 static int
 pauseSound( lua_State *L )
 {
-	const MPlatform& platform = LuaContext::GetRuntime( L )->Platform();
-	PlatformAudioPlayer* player = platform.GetAudioPlayer( LuaContext::GetRuntime( L )->VMContext().LuaState() );
-	player->Pause();
+	PlatformAudioPlayer* player = GetAudioPlayer( L, "pauseSound" );
+	if ( player )
+	{
+		player->Pause();
+	}
 
 	return 0;
 }
@@ -183,9 +203,11 @@ pauseSound( lua_State *L )
 static int
 stopSound( lua_State *L )
 {
-	const MPlatform& platform = LuaContext::GetRuntime( L )->Platform();
-	PlatformAudioPlayer* player = platform.GetAudioPlayer( LuaContext::GetRuntime( L )->VMContext().LuaState() );
-	player->Stop();
+	PlatformAudioPlayer* player = GetAudioPlayer( L, "stopSound" );
+	if ( player )
+	{
+		player->Stop();
+	}
 
 	return 0;
 }
@@ -193,10 +215,9 @@ stopSound( lua_State *L )
 static int
 getSoundVolume( lua_State *L )
 {
-	const MPlatform & platform = LuaContext::GetRuntime( L )->Platform();
-	PlatformAudioPlayer * player = platform.GetAudioPlayer( LuaContext::GetRuntime( L )->VMContext().LuaState() );
-	
-	Rtt_Real volume = player->GetVolume();
+	PlatformAudioPlayer * player = GetAudioPlayer( L, "getSoundVolume" );
+
+	Rtt_Real volume = player ? player->GetVolume() : 0.0f;
 	lua_pushnumber( L, volume );
 	
 	return 1;
@@ -207,8 +228,12 @@ setSoundVolume( lua_State *L )
 {
 	Rtt_Real volume = luaL_toreal( L, 1 );
 	
-	const MPlatform & platform = LuaContext::GetRuntime( L )->Platform();
-	PlatformAudioPlayer * player = platform.GetAudioPlayer( LuaContext::GetRuntime( L )->VMContext().LuaState() );
+	PlatformAudioPlayer * player = GetAudioPlayer( L, "setSoundVolume" );
+	if ( ! player )
+	{
+		return 0;
+	}
+
 	if ( volume < 0.0f )
 		volume = 0.0f;
 	if ( volume > 1.0f )
@@ -271,6 +296,11 @@ playVideo( lua_State *L )
 		Runtime& runtime = * LuaContext::GetRuntime( L );
 		const MPlatform& platform = runtime.Platform();
 		PlatformVideoPlayer * player = platform.GetVideoPlayer( runtime.VMContext().LuaState() );
+		if ( ! player )
+		{
+			CoronaLuaWarning( L, "media.playVideo() is not supported on this platform" );
+			return 0;
+		}
 
 		bool isRemote = false;
 		String filePath( runtime.GetAllocator() );
@@ -308,6 +338,13 @@ showImageUI(int source, const char *path, lua_State *L, int listenerRef)
 	Runtime& runtime = * LuaContext::GetRuntime( L );
 	const MPlatform& platform = runtime.Platform();
 	PlatformImageProvider* provider = platform.GetImageProvider( runtime.VMContext().LuaState() );
+	if ( ! provider )
+	{
+		CoronaLuaWarning( L, "media: photo selection and capture are not supported on this platform" );
+		lua_unref( L, listenerRef );
+		return 0;
+	}
+
 	if (listenerRef != LUA_NOREF)
 	{
 		provider->RawSetListenerRef( listenerRef );
@@ -330,6 +367,12 @@ showVideoUI(int source, lua_State *L, int listenerRef, int maxTime, int quality)
 	Runtime& runtime = * LuaContext::GetRuntime( L );
 	const MPlatform& platform = runtime.Platform();
 	PlatformVideoProvider* provider = platform.GetVideoProvider( runtime.VMContext().LuaState() );
+	if ( ! provider )
+	{
+		CoronaLuaWarning( L, "media: video selection and capture are not supported on this platform" );
+		lua_unref( L, listenerRef );
+		return 0;
+	}
 
 	if (listenerRef != LUA_NOREF)
 	{

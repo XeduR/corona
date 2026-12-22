@@ -71,11 +71,12 @@ PlatformWebPopup::ShouldLoadUrl( const LuaResource& resource, const char *url, b
 	// This is used by Rtt_LuaLibNative.cpp to detect if the webPopup callback is making reentrant calls
 	inCallback = true;
 
+	// The listener may show another popup, which deletes the resource.
+	lua_State *L = resource.L(); Rtt_ASSERT( L );
+
 	UrlRequestEvent e( url );
 	if ( 0 == resource.DispatchEvent( e, 1 ) )
 	{
-		lua_State *L = resource.L(); Rtt_ASSERT( L );
-
 		result = lua_toboolean( L, -1 ) != 0;
 
 		lua_pop( L, 1 );
@@ -91,11 +92,12 @@ PlatformWebPopup::DidFailLoadUrl( const LuaResource& resource, const char *url, 
 {
 	bool result = false; // On failure, default to closing popup
 
+	// The listener may show another popup, which deletes the resource.
+	lua_State *L = resource.L(); Rtt_ASSERT( L );
+
 	UrlRequestEvent e( url, errorMsg, errorCode );
 	if ( 0 == resource.DispatchEvent( e, 1 ) )
 	{
-		lua_State *L = resource.L(); Rtt_ASSERT( L );
-
 		result = lua_toboolean( L, -1 ) != 0;
 
 		lua_pop( L, 1 );

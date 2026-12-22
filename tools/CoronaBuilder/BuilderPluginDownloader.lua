@@ -34,6 +34,23 @@ local function unpackPlugin( archive, dst )
 	end
 end
 
+-- Removes the folder the collector downloads into: one folder per plugin with a data.tgz
+local function removeArchives( directory )
+	local plugins = {}
+	for file in lfs.dir(directory) do
+		if file ~= '.' and file ~= '..' then
+			table.insert(plugins, directory .. dirSeparator .. file)
+		end
+	end
+
+	for i = 1, #plugins do
+		os.remove(plugins[i] .. dirSeparator .. 'data.tgz')
+		lfs.rmdir(plugins[i])
+	end
+
+	lfs.rmdir(directory)
+end
+
 local function getPluginDirectories(platform, build, pluginsToDownload, buildSettingsPlugins)
 
 	local pluginsDest
@@ -458,7 +475,7 @@ function DownloadPluginsMain(args, user, buildYear, buildRevision)
 			config:write(simConfig)
 		end
 		config:close()
-	elseif platform == 'win32' or platform == 'osx' or platform == 'macos' then
+	elseif platform == 'win32' or platform == 'osx' or platform == 'macos' or platform == 'linux' then
 
 		local destDir = args[4]
 		if not destDir then
@@ -468,7 +485,12 @@ function DownloadPluginsMain(args, user, buildYear, buildRevision)
 
 		-- Set up native plugin cache directory (same layout as iOS/tvOS)
 		local pluginsDest
-		if windows then
+		local isOwnFolder = platform == 'linux' or (platform == 'win32' and not windows)
+		if isOwnFolder then
+			-- Removed again below, so builds that run at the same time do not share it
+			pluginsDest = destDir .. '-archives'
+			lfs.mkdir(pluginsDest)
+		elseif windows then
 			pluginsDest = os.getenv('APPDATA') .. '\\Corona Labs'
 			lfs.mkdir(pluginsDest)
 			pluginsDest = pluginsDest .. '\\Corona Simulator'
@@ -506,9 +528,13 @@ function DownloadPluginsMain(args, user, buildYear, buildRevision)
 			extractLocation = destDir,
 			build = tostring(buildRevision),
 			download = builder.download,
-			fetch = builder.fetch
+			fetch = builder.fetch,
+			warn = isOwnFolder and print or nil
 		}
 		local err = pluginCollector.collect(collectorParams)
+		if isOwnFolder then
+			removeArchives(pluginsDest)
+		end
 		if err then
 			print("ERROR collecting plugins for '" .. platform .. "': " .. tostring(err))
 			return 1

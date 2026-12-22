@@ -321,7 +321,7 @@ static char *EscapeStringForJSON(const char *str)
     return buf;
 }
 
-#ifndef  Rtt_NO_GUI
+#if !defined( Rtt_NO_GUI ) || defined( Rtt_LINUX_ENV )
 //
 // CoronaLuaPropertyToJSON
 //
@@ -460,7 +460,7 @@ int CoronaLuaPropertyToJSON(lua_State *L, int idx, const char *key, char *buf, i
 
     return len;
 }
-#endif // Rtt_NO_GUI
+#endif // !Rtt_NO_GUI || Rtt_LINUX_ENV
 
 CORONA_API void CoronaLuaWarning( lua_State *L, const char *fmt, ... )
 {

@@ -329,6 +329,45 @@ GLGeometry::SupportsInstancing()
     #if defined( Rtt_NXS_ENV )
         // Nintendo Switch: instancing not supported via extensions
         // Leave all pointers as NULL
+    #elif defined( Rtt_LINUX_ENV )
+        // libGL exports these functions whatever the driver can do, so their addresses say nothing about support.
+        {
+            const char * version = (const char *)glGetString( GL_VERSION );
+            const char * arbExtensions = (const char *)glGetString( GL_EXTENSIONS );
+            const bool hasDrawInstanced = arbExtensions && strstr( arbExtensions, "GL_ARB_draw_instanced" );
+            const bool hasInstancedArrays = arbExtensions && strstr( arbExtensions, "GL_ARB_instanced_arrays" );
+            int major = 0, minor = 0;
+
+            if (version)
+            {
+                sscanf( version, "%d.%d", &major, &minor );
+            }
+
+            const bool isInCore = major > 3 || (3 == major && minor >= 3);
+
+            if (hasDrawInstanced)
+            {
+                DrawArrays = GL_GET_PROC( DrawArraysInstanced, ARB );
+                DrawElements = GL_GET_PROC( DrawElementsInstanced, ARB );
+                Suffix = "*ARB"; // only the extension gives shaders of GLSL 1.20 and older an instance ID
+            }
+
+            else if (isInCore)
+            {
+                DrawArrays = GL_GET_PROC( DrawArraysInstanced, );
+                DrawElements = GL_GET_PROC( DrawElementsInstanced, );
+            }
+
+            if (hasInstancedArrays)
+            {
+                AttribDivisor = GL_GET_PROC( VertexAttribDivisor, ARB );
+            }
+
+            else if (isInCore)
+            {
+                AttribDivisor = GL_GET_PROC( VertexAttribDivisor, );
+            }
+        }
     #elif !defined( Rtt_OPENGLES ) // GL_ARB_instanced_arrays
         DrawArrays = GL_GET_PROC( DrawArraysInstanced, ARB );
         DrawElements = GL_GET_PROC( DrawElementsInstanced, ARB );

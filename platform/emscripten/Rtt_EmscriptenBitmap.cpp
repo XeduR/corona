@@ -225,10 +225,10 @@ namespace Rtt
 			if (f)
 			{
 				uint8_t* img = bitmapUtil::loadJPG(f, fWidth, fHeight);
-				if (img)
+				fData = img ? (uint8_t*) malloc(fWidth * fHeight * 4) : NULL;
+				if (fData)
 				{
 					// convert to RGBA, for some reason RGB images are rendered incorrectly
-					fData = (uint8_t*) malloc(fWidth * fHeight * 4);
 					fFormat = kRGBA;
 
 					U8* src = img;
@@ -249,6 +249,7 @@ namespace Rtt
 				}
 				else
 				{
+					free(img);
 					fWidth = 0;
 					fHeight = 0;
 				}

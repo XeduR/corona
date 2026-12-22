@@ -166,6 +166,27 @@ class LuaStackGuard
 
 // ----------------------------------------------------------------------------
 
+#if defined( Rtt_LINUX_ENV )
+
+// While it exists, SIGINT also stops Lua code that hangs. The handler from before still gets the signal, and is restored at the end.
+class LuaInterruptScope
+{
+	Rtt_CLASS_NO_DYNAMIC_ALLOCATION
+
+	public:
+		LuaInterruptScope( lua_State *L );
+		~LuaInterruptScope();
+
+	private:
+		lua_State *fPreviousContext;
+		void (*fPreviousHandler)( int );
+		bool fIsMainThread;
+};
+
+#endif
+
+// ----------------------------------------------------------------------------
+
 } // namespace Rtt
 
 // ----------------------------------------------------------------------------

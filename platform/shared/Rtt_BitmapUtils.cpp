@@ -12,6 +12,7 @@
 #include "Rtt_Math.h"
 #include <png.h>
 #include <jpeglib.h>
+#include <climits>
 #include <cstring>		// for memcpy
 #include <memory>
 #include <SDL.h>
@@ -48,10 +49,51 @@ namespace bitmapUtil
 		longjmp(myerr->setjmp_buffer, 1);
 	}
 
+	// The engine counts the bytes of a picture with 4 bytes per pixel in an int, which also fits the 32-bit size_t of HTML5.
+	static bool isSupportedSize(int64_t w, int64_t h)
+	{
+		if (w > 0 && h > 0 && w <= INT_MAX / 4 / h)
+		{
+			return true;
+		}
+
+		Rtt_LogException("ERROR: Images of %lld x %lld pixels are not supported\n", (long long)w, (long long)h);
+		return false;
+	}
+
+	// Returns NULL when the size is not supported or the memory is missing.
+	static uint8_t* allocatePixels(int64_t w, int64_t h, int bytesPerPixel)
+	{
+		return isSupportedSize(w, h) ? (uint8_t*)malloc((size_t)w * (size_t)h * bytesPerPixel) : NULL;
+	}
+
+	static uint8_t multiplyColors(int a, int b)
+	{
+		return (uint8_t)((a * b + 127) / 255);
+	}
+
+	// libjpeg has no conversion from CMYK to RGB. Files with an Adobe marker hold inverted values, where 0 is full ink.
+	static void convertCMYKToRGB(const uint8_t* cmyk, uint8_t* rgb, int pixelCount, bool isInverted)
+	{
+		const int mask = isInverted ? 0 : 255;
+		for (int i = 0; i < pixelCount; i++)
+		{
+			const int key = cmyk[3] ^ mask;
+			rgb[0] = multiplyColors(cmyk[0] ^ mask, key);
+			rgb[1] = multiplyColors(cmyk[1] ^ mask, key);
+			rgb[2] = multiplyColors(cmyk[2] ^ mask, key);
+
+			cmyk += 4;
+			rgb += 3;
+		}
+	}
+
+	// Returns 3 bytes per pixel for every kind of file.
 	uint8_t* loadJPG(FILE* infile, int& w, int& h)
 	{
 		struct jpeg_decompress_struct cinfo;
 		struct JpegErrorMgr jerr;
+		uint8_t* volatile im = NULL;	// longjmp leaves other changed locals undefined
 
 		cinfo.err = jpeg_std_error(&jerr.pub);
 		jerr.pub.error_exit = jpgErrorHandler;
@@ -59,6 +101,7 @@ namespace bitmapUtil
 		if (setjmp(jerr.setjmp_buffer))
 		{
 			jpeg_destroy_decompress(&cinfo);
+			free(im);
 			return NULL;
 		}
 
@@ -66,20 +109,37 @@ namespace bitmapUtil
 		jpeg_stdio_src(&cinfo, infile);
 
 		jpeg_read_header(&cinfo, TRUE);
+
+		const bool isCMYK = cinfo.jpeg_color_space == JCS_CMYK || cinfo.jpeg_color_space == JCS_YCCK;
+		cinfo.out_color_space = isCMYK ? JCS_CMYK : JCS_RGB;
+
+		im = allocatePixels(cinfo.image_width, cinfo.image_height, 3);
+		if (im == NULL)
+		{
+			jpeg_destroy_decompress(&cinfo);
+			return NULL;
+		}
+
 		jpeg_start_decompress(&cinfo);
 
 		int row_stride = cinfo.output_width * cinfo.output_components;
 		JSAMPARRAY buffer = (*cinfo.mem->alloc_sarray)	((j_common_ptr)&cinfo, JPOOL_IMAGE, row_stride, 1);
-		int i = 0;
-		uint8_t* im = (uint8_t*)malloc(row_stride * cinfo.output_height);
+		const size_t rowSize = (size_t)cinfo.output_width * 3;
 		uint8_t* p = im;
 		w = cinfo.output_width;
 		h = cinfo.output_height;
 		while (cinfo.output_scanline < cinfo.output_height)
 		{
 			jpeg_read_scanlines(&cinfo, buffer, 1);
-			memcpy(p, buffer[0], row_stride);
-			p += row_stride;
+			if (isCMYK)
+			{
+				convertCMYKToRGB(buffer[0], p, cinfo.output_width, cinfo.saw_Adobe_marker);
+			}
+			else
+			{
+				memcpy(p, buffer[0], rowSize);
+			}
+			p += rowSize;
 		}
 
 		jpeg_finish_decompress(&cinfo);
@@ -146,7 +206,7 @@ namespace bitmapUtil
 		jpeg_set_defaults(&cinfo);
 		jpeg_start_compress(&cinfo, TRUE);
 
-		std::unique_ptr<uint8_t> rgb;
+		std::unique_ptr<uint8_t, void (*)(void*)> rgb(nullptr, free);
 		switch (format)
 		{
 		case Rtt::PlatformBitmap::Format::kRGB:
@@ -177,13 +237,15 @@ namespace bitmapUtil
 		{
 			// convert to RGB
 			rgb.reset((uint8_t*)malloc(width * height * 3));
+			int alphaIndex, redIndex, greenIndex, blueIndex;
+			Rtt::PlatformBitmap::GetColorByteIndexesFor(format, &alphaIndex, &redIndex, &greenIndex, &blueIndex);
 			uint8_t* src = data;
 			uint8_t* dst = rgb.get();
 			for (int i = 0; i < width * height; i++)
 			{
-				*dst++ = src[2];
-				*dst++ = src[1];
-				*dst++ = src[0];
+				*dst++ = src[redIndex];
+				*dst++ = src[greenIndex];
+				*dst++ = src[blueIndex];
 				src += 4;
 			}
 			data = rgb.get();
@@ -207,17 +269,50 @@ namespace bitmapUtil
 	// bmp
 	//
 
+	// SDL allocates and clears a surface of the size in the header before it finds that the file is too short for it.
+	static bool hasSupportedBMPSize(const char* path)
+	{
+		uint8_t header[26] = { 0 };
+		FILE* f = fopen(path, "rb");
+		if (f == NULL)
+		{
+			return false;
+		}
+
+		const bool isComplete = fread(header, 1, sizeof(header), f) == sizeof(header);
+		fclose(f);
+		if (!isComplete)
+		{
+			return false;
+		}
+
+		if (header[14] == 12)
+		{
+			// The header of OS/2 has 16-bit sizes.
+			return isSupportedSize(header[18] | header[19] << 8, header[20] | header[21] << 8);
+		}
+
+		int32_t size[2];
+		memcpy(size, header + 18, sizeof(size));
+
+		// A negative height stands for rows from top to bottom.
+		return isSupportedSize(size[0], size[1] < 0 ? -(int64_t)size[1] : size[1]);
+	}
+
 	uint8_t* loadBMP(const char* path, int& w, int& h, Rtt::PlatformBitmap::Format& format)
 	{
-		SDL_Surface* img = SDL_LoadBMP(path);
+		SDL_Surface* img = hasSupportedBMPSize(path) ? SDL_LoadBMP(path) : NULL;
 		if (img)
 		{
+			uint8_t* im = allocatePixels(img->w, img->h, 4);
+			if (im == NULL)
+			{
+				SDL_FreeSurface(img);
+				return NULL;
+			}
+
 			w = img->w;
 			h = img->h;
-
-			int size = w * h * 4;
-			uint8_t* im = (uint8_t*)malloc(size);
-			memset(im, 0, size);
 
 			uint8_t* dst = im;
 			SDL_LockSurface(img);
@@ -244,6 +339,8 @@ namespace bitmapUtil
 			format = Rtt::PlatformBitmap::Format::kRGBA;
 			return im;
 		}
+
+		return NULL;
 	}
 
 	//
@@ -265,9 +362,14 @@ namespace bitmapUtil
 			return NULL;
 		}
 
+		uint8_t* volatile im = NULL;	// longjmp leaves other changed locals undefined
+		png_bytep* volatile row_pointers = NULL;
+
 		if (setjmp(png_jmpbuf(png)))
 		{
 			png_destroy_read_struct(&png, &info, NULL);
+			free(row_pointers);
+			free(im);
 			return NULL;
 		}
 
@@ -301,23 +403,20 @@ namespace bitmapUtil
 
 		png_read_update_info(png, info);
 
-		png_bytep* row_pointers = (png_bytep*)malloc(sizeof(png_bytep) * h);
+		const size_t pitch = png_get_rowbytes(png, info);
+		im = allocatePixels(w, h, 4);
+		row_pointers = im ? (png_bytep*)malloc(sizeof(png_bytep) * h) : NULL;
+		if (row_pointers == NULL || pitch != (size_t)w * 4)
+		{
+			png_error(png, "no memory for the pixels");
+		}
+
 		for (int y = 0; y < h; y++)
 		{
-			row_pointers[y] = (png_byte*)malloc(png_get_rowbytes(png, info));
+			row_pointers[y] = im + pitch * y;
 		}
 		png_read_image(png, row_pointers);
 
-		int pitch = png_get_rowbytes(png, info);
-		uint8_t* im = (uint8_t*)malloc(pitch * h);
-		uint8_t* dst = im;
-		for (int y = 0; y < h; y++)
-		{
-			png_bytep row = row_pointers[y];
-			memcpy(dst, row, pitch);
-			dst += pitch;
-			free(row_pointers[y]);
-		}
 		free(row_pointers);
 		png_destroy_read_struct(&png, &info, NULL);
 
@@ -385,15 +484,17 @@ namespace bitmapUtil
 		if (format == Rtt::PlatformBitmap::Format::kBGRA)
 		{
 			// BGRA ==> RGBA
+			int alphaIndex, redIndex, greenIndex, blueIndex;
+			Rtt::PlatformBitmap::GetColorByteIndexesFor(format, &alphaIndex, &redIndex, &greenIndex, &blueIndex);
 			U8* rgba = (U8*)malloc(width * height * 4);
 			U8* src = data;
 			U8* dst = rgba;
 			for (int i = 0; i < width * height; i++)
 			{
-				dst[0] = src[2];
-				dst[1] = src[1];
-				dst[2] = src[0];
-				dst[3] = src[3];
+				dst[0] = src[redIndex];
+				dst[1] = src[greenIndex];
+				dst[2] = src[blueIndex];
+				dst[3] = src[alphaIndex];
 				dst += 4;
 				src += 4;
 			}

@@ -26,6 +26,11 @@
 #include <signal.h>
 #include <string.h>
 
+#if defined( Rtt_LINUX_ENV )
+	#include <sys/syscall.h>
+	#include <unistd.h>
+#endif
+
 // ----------------------------------------------------------------------------
 
 #include "Rtt_LuaFrameworks.h"
@@ -631,6 +636,66 @@ LuaStop( lua_State* L, lua_Debug *ar )
 
 static lua_State *sLuaContext = NULL;
 
+#if defined( Rtt_LINUX_ENV )
+
+static void (*sOuterHandler)( int ) = SIG_DFL;
+
+static void
+InterruptLua( int i )
+{
+	if ( SIG_IGN == sOuterHandler )
+	{
+		return;
+	}
+
+	if ( SIG_DFL != sOuterHandler )
+	{
+		sOuterHandler( i );
+	}
+
+	// if another SIGINT happens before LuaStop, terminate process (default action)
+	signal( i, SIG_DFL );
+
+	lua_sethook( sLuaContext, LuaStop, LUA_MASKCALL | LUA_MASKRET | LUA_MASKCOUNT, 1 );
+}
+
+LuaInterruptScope::LuaInterruptScope( lua_State *L )
+:	fPreviousContext( NULL ),
+	fPreviousHandler( SIG_DFL ),
+	// The Simulator builds apps in another thread, whose Lua states a signal must not touch.
+	fIsMainThread( syscall( SYS_gettid ) == getpid() )
+{
+	if ( fIsMainThread )
+	{
+		fPreviousContext = sLuaContext;
+		sLuaContext = L;
+		fPreviousHandler = signal( SIGINT, InterruptLua );
+
+		if ( InterruptLua != fPreviousHandler )
+		{
+			sOuterHandler = fPreviousHandler;
+		}
+	}
+}
+
+LuaInterruptScope::~LuaInterruptScope()
+{
+	if ( fIsMainThread )
+	{
+		signal( SIGINT, fPreviousHandler );
+
+		// A signal that came too late for this call must not stop the next one.
+		if ( ! fPreviousContext && LuaStop == lua_gethook( sLuaContext ) )
+		{
+			lua_sethook( sLuaContext, NULL, 0, 0 );
+		}
+
+		sLuaContext = fPreviousContext;
+	}
+}
+
+#else
+
 static void
 LuaAction( int i )
 {
@@ -641,6 +706,8 @@ LuaAction( int i )
 	
 	lua_sethook( sLuaContext, LuaStop, LUA_MASKCALL | LUA_MASKRET | LUA_MASKCOUNT, 1 );
 }
+
+#endif // Rtt_LINUX_ENV
 
 #ifdef NOT_USED
 static void
@@ -800,15 +867,19 @@ Lua::DoCall( lua_State* L, int narg, int nresults )
 	lua_insert( L, base );  /* put it under chunk and args */
 	int errfunc = base;
 
+#if defined(Rtt_LINUX_ENV)
+	LuaInterruptScope interruptScope( L );
+#else
 	sLuaContext = L;
+#endif
 
-#if !defined(EMSCRIPTEN) && !defined(Rtt_NXS_ENV)
+#if !defined(EMSCRIPTEN) && !defined(Rtt_NXS_ENV) && !defined(Rtt_LINUX_ENV)
 	signal(SIGINT, LuaAction);
 #endif
 
     int status = lua_pcall(L, narg, nresults, errfunc);
 	
-#if !defined(EMSCRIPTEN) && !defined(Rtt_NXS_ENV)
+#if !defined(EMSCRIPTEN) && !defined(Rtt_NXS_ENV) && !defined(Rtt_LINUX_ENV)
 	signal(SIGINT, SIG_DFL);
 #endif
 	

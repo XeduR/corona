@@ -23,6 +23,11 @@
 #include "WinString.h"
 #endif
 
+#if defined(Rtt_LINUX_ENV)
+#include <filesystem>
+#include <string>
+#endif
+
 // ----------------------------------------------------------------------------
 
 namespace Rtt
@@ -31,6 +36,18 @@ namespace Rtt
 // ----------------------------------------------------------------------------
 
 #if defined(CORONABUILDER_ANDROID)
+
+#if defined(Rtt_LINUX_ENV)
+// Ant and Gradle run in other folders than the builder.
+static std::string
+GetAbsolutePath( const char *path )
+{
+	std::error_code error;
+	const std::filesystem::path absolutePath = std::filesystem::absolute( path, error );
+
+	return error ? path : absolutePath.string();
+}
+#endif
 
 AppPackagerParams*
 AppPackagerFactory::CreatePackagerParamsAndroid(
@@ -48,6 +65,21 @@ AppPackagerFactory::CreatePackagerParamsAndroid(
 	const char *templateType ) const
 {
 	AppPackagerParams *result = NULL;
+
+#if defined(Rtt_LINUX_ENV)
+	const std::string absoluteProjectPath = GetAbsolutePath( projectPath );
+	projectPath = absoluteProjectPath.c_str();
+
+	const std::string absoluteDstPath = GetAbsolutePath( dstPath );
+	dstPath = absoluteDstPath.c_str();
+
+	std::string absoluteCertificatePath;
+	if ( certificatePath )
+	{
+		absoluteCertificatePath = GetAbsolutePath( certificatePath );
+		certificatePath = absoluteCertificatePath.c_str();
+	}
+#endif
 
 	switch ( targetPlatform )
 	{
@@ -138,7 +170,7 @@ AppPackagerFactory::CreatePackagerParamsAndroid(
 				scriptPathStr.Set(GetResourceDirectory());
 #if defined(Rtt_MAC_ENV)
 				scriptPathStr.Append("/AndroidValidation.lu");
-#elif defined(Rtt_WIN_ENV)
+#elif defined(Rtt_WIN_ENV) || defined(Rtt_LINUX_ENV)
 				scriptPathStr.Append("/AndroidValidation.lua");
 #endif
 				lua_State* L1 = Rtt_AndroidSupportTools_NewLuaState( scriptPathStr.GetString() );

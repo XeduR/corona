@@ -22,6 +22,12 @@
 #endif
 
 #ifdef LINUX_LIB
+	#define HAVE_STDLIB_H 1
+	#define HAVE_STRING_H 1
+	#define HAVE_UNISTD_H 1
+	#define HAVE_LIMITS_H 1
+	#define HAVE_STRDUP 1
+
 	#include <sys/types.h>
 	#include <stdint.h>
 #endif

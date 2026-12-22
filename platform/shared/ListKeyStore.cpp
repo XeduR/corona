@@ -20,6 +20,10 @@
 #include "Interop/Ipc/CommandLine.h"
 #endif
 
+#if defined(Rtt_LINUX_ENV)
+#include <unistd.h>
+#endif
+
 #if USE_JNI
 #include "jniUtils.h"
 #endif
@@ -92,6 +96,27 @@ ListKeyStore::EscapeArgument(std::string arg)
 	return result;
 }
 
+#if defined(Rtt_MAC_ENV) || defined(Rtt_LINUX_ENV)
+
+// The output has to be in English because GetAliasList() reads it.
+std::string
+ListKeyStore::GetToolCommand(const char * tool)
+{
+	std::string result("JAVA_TOOL_OPTIONS='-Duser.language=en' ");
+
+#if defined(Rtt_LINUX_ENV)
+	result += Rtt::JavaHost::GetLocaleOverride();
+	result += EscapeArgument(std::string(Rtt::JavaHost::GetJdkPath()) + "/bin/" + tool);
+#else
+	result += "/usr/bin/";
+	result += tool;
+#endif
+
+	return result;
+}
+
+#endif
+
 //
 // ListKeyStore::IsValidKeyStore
 //
@@ -106,9 +131,9 @@ ListKeyStore::IsValidKeyStore( const char * keyStore, const char * password )
 
 #if defined(Rtt_MAC_ENV) || defined(Rtt_LINUX_ENV)
 
-	const char kCmdFormat[] = "JAVA_TOOL_OPTIONS='-Duser.language=en' /usr/bin/keytool -list -keystore %s -storepass %s -rfc";
+	const char kCmdFormat[] = "%s -list -keystore %s -storepass %s -rfc";
 
-	snprintf(cmdBuf, sizeof(cmdBuf), kCmdFormat, keystoreStr.c_str(), passwordStr.c_str() );
+	snprintf(cmdBuf, sizeof(cmdBuf), kCmdFormat, GetToolCommand("keytool").c_str(), keystoreStr.c_str(), passwordStr.c_str() );
 
 	return system( cmdBuf );
 
@@ -177,15 +202,23 @@ ListKeyStore::GetAliasList( const char * keyStore, const char * password )
 
 #if defined(Rtt_MAC_ENV) || defined(Rtt_LINUX_ENV)
 
-	const char kCmdFormat[] = "JAVA_TOOL_OPTIONS='-Duser.language=en' /usr/bin/keytool -list -keystore %s -storepass %s -rfc | sed -n 's/^Alias name: //p'";
+#if defined(Rtt_LINUX_ENV)
+	if (Rtt_StringIsEmpty(Rtt::JavaHost::GetJdkPath()))
+	{
+		Rtt_LogException("%s", Rtt::JavaHost::GetMissingJdkMessage());
+		return false;
+	}
+#endif
 
-	snprintf(cmdBuf, sizeof(cmdBuf), kCmdFormat, keystoreStr.c_str(), passwordStr.c_str() );
+	const char kCmdFormat[] = "%s -list -keystore %s -storepass %s -rfc | sed -n 's/^Alias name: //p'";
+
+	snprintf(cmdBuf, sizeof(cmdBuf), kCmdFormat, GetToolCommand("keytool").c_str(), keystoreStr.c_str(), passwordStr.c_str() );
 
 	FILE *keytoolResult = popen( cmdBuf, "r" );
 
 	if (keytoolResult == NULL)
 	{
-		Rtt_LogException("ListKeyStore::GetAliasList: /usr/bin/keytool failed");
+		Rtt_LogException("ListKeyStore::GetAliasList: keytool failed");
 		return false;
 	}
 
@@ -342,22 +375,53 @@ ListKeyStore::AreKeyStoreAndAliasPasswordsValid( const char *keyStore, const cha
 
 	std::string tmpDirStr = Rtt_GetSystemTempDirectory();
 	std::string srcTestJarStr = resourcesDirStr + "/_coronatest.jar";
+
+#if defined(Rtt_LINUX_ENV)
+	if (Rtt_StringIsEmpty(Rtt::JavaHost::GetJdkPath()))
+	{
+		Rtt_LogException("%s", Rtt::JavaHost::GetMissingJdkMessage());
+		return false;
+	}
+
+	// The temporary folder is shared with other users, whose file of the same name could not be replaced.
+	tmpDirStr += "/coronatestXXXXXX";
+
+	if (mkdtemp(&tmpDirStr[0]) == NULL)
+	{
+		Rtt_LogException("ListKeyStore: cannot create the folder '%s'", tmpDirStr.c_str());
+		return false;
+	}
+#endif
+
 	std::string dstTestJarStr = tmpDirStr + "/_coronatest.jar";
 
 	if (! Rtt_CopyFile(srcTestJarStr.c_str(), dstTestJarStr.c_str()))
 	{
+#if defined(Rtt_LINUX_ENV)
+		Rtt_LogException("ListKeyStore: cannot copy '%s' to '%s'", srcTestJarStr.c_str(), dstTestJarStr.c_str());
+		rmdir(tmpDirStr.c_str());
+		return false;
+#else
 		return -1;
+#endif
 	}
 
 	Rtt_Log("Testing credentials for '%s': ", keyStore);
 
 #if defined(Rtt_MAC_ENV) || defined(Rtt_LINUX_ENV)
 
-	const char kCmdFormat[] = "JAVA_TOOL_OPTIONS='-Duser.language=en' /usr/bin/jarsigner -keystore %s -storepass %s -keypass %s %s %s; exit $?";
+	const char kCmdFormat[] = "%s -keystore %s -storepass %s -keypass %s %s %s; exit $?";
 
-	snprintf(cmdBuf, sizeof(cmdBuf), kCmdFormat, keyStoreStr.c_str(), keyPWStr.c_str(), aliasPWStr.c_str(), dstTestJarStr.c_str(), aliasStr.c_str() );
+	snprintf(cmdBuf, sizeof(cmdBuf), kCmdFormat, GetToolCommand("jarsigner").c_str(), keyStoreStr.c_str(), keyPWStr.c_str(), aliasPWStr.c_str(), EscapeArgument(dstTestJarStr).c_str(), aliasStr.c_str() );
 
-	return (system( cmdBuf ) == 0);
+	const bool isValid = (system( cmdBuf ) == 0);
+
+#if defined(Rtt_LINUX_ENV)
+	unlink(dstTestJarStr.c_str());
+	rmdir(tmpDirStr.c_str());
+#endif
+
+	return isValid;
 
 #else // Windows
 

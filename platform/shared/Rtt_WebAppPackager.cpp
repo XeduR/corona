@@ -21,6 +21,7 @@
 #include "Rtt_FileSystem.h"
 #include "Rtt_HTTPClient.h"
 
+#include <string>
 #include <string.h>
 #include <time.h>
 #include <dirent.h>
@@ -182,8 +183,6 @@ int luaload_webPackageApp(lua_State* L);
 
 // ----------------------------------------------------------------------------
 
-#define kDefaultNumBytes 128
-
 WebAppPackager::WebAppPackager( const MPlatformServices& services )
 :	Super( services, TargetDevice::kWebPlatform )
 {
@@ -220,18 +219,22 @@ int WebAppPackager::Build(AppPackagerParams* params, const char* tmpDirBase)
 	bool createFBInstantArchive = webParams->createFBInstantArchive;
 	time_t startTime = time(NULL);
 
-	const char tmpTemplate[] = "CLtmpXXXXXX";
-	char tmpDir[kDefaultNumBytes]; Rtt_ASSERT(kDefaultNumBytes > (strlen(tmpDirBase) + strlen(tmpTemplate)));
+#if defined(Rtt_LINUX_ENV)
+	const std::string appFolder = std::string(params->GetDstDir()) + LUA_DIRSEP + params->GetAppName() + ".html5";
+	const std::string outputError = GetProjectAsOutputError(params->GetSrcDir(), appFolder);
+	if (!outputError.empty())
+	{
+		params->SetBuildMessage(outputError.c_str());
+		return PlatformAppPackager::kLocalPackagingError;
+	}
+#endif
 
-	const char* lastChar = tmpDirBase + strlen(tmpDirBase) - 1;
-	if (lastChar[0] == LUA_DIRSEP[0])
+	std::string tmpDirPath(tmpDirBase);
+	if (tmpDirPath.empty() || tmpDirPath.back() != LUA_DIRSEP[0])
 	{
-		snprintf(tmpDir, kDefaultNumBytes, "%s%s", tmpDirBase, tmpTemplate);
+		tmpDirPath.append(LUA_DIRSEP);
 	}
-	else
-	{
-		snprintf(tmpDir, kDefaultNumBytes, "%s" LUA_DIRSEP "%s", tmpDirBase, tmpTemplate);
-	}
+	tmpDirPath.append("CLtmpXXXXXX");
 
 	String debugBuildProcessPref;
 	GetServices().GetPreference("debugBuildProcess", &debugBuildProcessPref);
@@ -243,13 +246,14 @@ int WebAppPackager::Build(AppPackagerParams* params, const char* tmpDirBase)
 
 
 	// This is not as foolproof as mkdtemp() but has the advantage of working on Win32
-	char* tmp = mktemp(tmpDir);
-	if (Rtt_MakeDirectory(tmp) == false)
+	const std::string tmpDirTemplate(tmpDirPath);
+	const char* tmpDir = mktemp(&tmpDirPath[0]);
+	if (Rtt_MakeDirectory(tmpDir) == false)
 	{
 		// Note that the failing mkdir() that brought us here is a member of the AndroidAppPackager class
 		String tmpString;
 		tmpString.Set("WebAppPackager::Build: failed to create temporary directory\n\n");
-		tmpString.Append(tmpDir);
+		tmpString.Append(tmpDirTemplate.c_str());
 		tmpString.Append("\n");
 
 		Rtt_TRACE_SIM(("%s", tmpString.GetString()));
@@ -340,6 +344,7 @@ int WebAppPackager::Build(AppPackagerParams* params, const char* tmpDirBase)
 			result = PlatformAppPackager::kLocalPackagingError;
 			const char* msg = lua_tostring(L, -1);
 			Rtt_Log("%s\n", msg);
+			params->SetBuildMessage(msg);
 		}
 		lua_pop(L, 1);
 	}

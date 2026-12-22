@@ -43,6 +43,11 @@ local function log3(...)
 end
 
 local function quoteString(str)
+	if not windows then
+		-- the shell expands $ and ` inside double quotes
+		return "'" .. str:gsub("'", "'\\''") .. "'"
+	end
+
 	str = str:gsub('\\', '\\\\')
 	str = str:gsub('"', '\\"')
 
@@ -275,6 +280,67 @@ local function removeDir( dir )
 	end
 end
 
+-- returns nil for a folder that cannot be opened
+local function getRealPath(dir)
+	-- changing the current folder would change it for the Simulator that runs beside the build
+	if resolvePath then
+		return resolvePath(dir)
+	end
+
+	local currentDir = lfs.currentdir()
+
+	if not lfs.chdir(dir) then
+		return nil
+	end
+
+	local realPath = lfs.currentdir()
+
+	if currentDir then
+		lfs.chdir(currentDir)
+	end
+
+	return realPath
+end
+
+-- equal for two paths of the same folder, and for a link its own, because deleting a link keeps the folder it leads to
+local function getFolderId(path)
+	if windows then
+		-- lfs has no inode numbers on Windows
+		local realPath = getRealPath(path)
+		return realPath and realPath:gsub("[A-Z]", string.lower) or nil
+	end
+
+	local attributes = lfs.symlinkattributes(path)
+	return attributes and sFormat("%.0f:%.0f", attributes.dev, attributes.ino)
+end
+
+local function isInFolder(dir, folder)
+	local folderId = getFolderId(folder)
+	local separators = windows and "/\\" or "/"
+	local separatorPattern = sFormat("[%s]", separators)
+	local parentPattern = sFormat("^(.+)[%s][^%s]+$", separators, separators)
+
+	-- the folder can hold the directory itself or a link that leads to it
+	for _, path in pairs({getRealPath(dir), dir}) do
+		while folderId and path do
+			path = path:gsub(separatorPattern .. "+$", "")
+
+			-- the rest is a relative name or a drive
+			if not path:find(separatorPattern) then
+				break
+			end
+
+			if getFolderId(path) == folderId then
+				return true
+			end
+
+			path = path:match(parentPattern)
+		end
+	end
+
+	return false
+end
+
 local function loadTable(path)
 	local loc = location
 
@@ -327,23 +393,31 @@ local function linuxDownloadPlugins(buildRevision, tmpDir, pluginDstDir, platfor
 		destinationDirectory = tmpDir,
 		build = buildRevision,
 		extractLocation = pluginDstDir,
-		pluginStorage = pathJoin(os.getenv("HOME"), ".Solar2D")
+		warn = log
 	}
 	return pluginCollector.collect(collectorParams)
 end
 
-local function getExcludePredecate()
+-- "*" stands for any text and "?" for one character, as in the other packagers
+local function getPatternFromWildcards(wildcards)
+	local pattern = wildcards:gsub("[^%w*?]", "%%%0"):gsub("%*", ".*"):gsub("%?", ".")
+
+	return "^" .. pattern .. "$"
+end
+
+-- The returned function takes a path inside the project
+local function getExcludePredecate(isForScripts)
 	local excludes = 
 	{
-		".@(!(.|))", -- hidden files/folders
-		"(.lu)$", -- lu files
-		"(.lua)$", -- lua files
+		".*", -- hidden files/folders
+		"*.lu", -- lu files
+		"*.lua", -- lua files
 		"build.settings", -- build.settings
-		"**.storyboardc", -- storyboard assets
-		"**.xcassets", -- xcode assets
-		"**AndroidResources", -- android resources
-		"(.icns)$", -- ico files
-		"(.ico)$", -- icns files
+		"*.storyboardc", -- storyboard assets
+		"*.xcassets", -- xcode assets
+		"AndroidResources", -- android resources
+		"*.icns", -- icns files
+		"*.ico", -- ico files
 		"Icon.png", -- project icon
 		"Icon-xxxhdpi.png", -- android icons
 		"Icon-xxhdpi.png", -- android icons
@@ -375,11 +449,23 @@ local function getExcludePredecate()
 		end
 	end
 
-	return function(fileName)
+	for i = #excludes, 1, -1 do
+		-- some projects have Lua patterns here
+		if (not excludes[i]:find("%", 1, true) and not excludes[i]:find("%$$")) then
+			excludes[i] = getPatternFromWildcards(excludes[i])
+		end
+
+		-- a pattern that covers the main script leaves out files that are in resource.car already
+		if (isForScripts and (("main.lua"):find(excludes[i]) or ("main.lu"):find(excludes[i]))) then
+			table.remove(excludes, i)
+		end
+	end
+
+	return function(filePath)
+		local fileName = filePath:match("[^/]*$")
+
 		for i = 1, #excludes do
-			local rc = fileName:match(excludes[i])
-			
-			if (rc ~= nil) then
+			if (filePath:find(excludes[i]) or fileName:find(excludes[i])) then
 				return true
 			end
 		end
@@ -402,7 +488,7 @@ local function deleteUnusedFiles(srcDir, excludePredicate)
 			for i = 1, #fileList do
 				local file = fileList[i]
 
-				if (excludePredicate(file)) then
+				if (excludePredicate(file:sub(#srcDir + 2))) then
 					local result, reason = os.remove(file)
 
 					if (result) then
@@ -416,7 +502,8 @@ local function deleteUnusedFiles(srcDir, excludePredicate)
 			for i = 1, #directoryList do
 				local dir = directoryList[i]
 				
-				if (excludePredicate(dir)) then
+				-- a parent folder can have been removed already
+				if (excludePredicate(dir:sub(#srcDir + 2)) and lfs.attributes(dir, "mode")) then
 					--printf("removing directory: %s", dir)
 					removeDir(dir)
 				end
@@ -481,6 +568,263 @@ local function getLastPathComponent(str)
 	return string.sub(str, pathIndexes[#pathIndexes] + 1)
 end
 
+local function isScript(file)
+	return file:match("%.lua$") ~= nil or file:match("%.lu$") ~= nil
+end
+
+local function isSharedLibrary(file)
+	return file:match("%.so$") ~= nil or file:match("%.so%.[%d%.]+$") ~= nil
+end
+
+local function copyTree(srcFolder, dstFolder, shouldCopy)
+	for file in lfs.dir(srcFolder) do
+		if (file ~= "." and file ~= "..") then
+			local src = pathJoin(srcFolder, file)
+			local dst = pathJoin(dstFolder, file)
+
+			if (isDir(src)) then
+				copyTree(src, dst, shouldCopy)
+			elseif (shouldCopy(file, dst)) then
+				mkdirs(dstFolder)
+				copyFile(src, dst)
+			end
+		end
+	end
+end
+
+-- An unpacked plugin has its libraries in a folder per architecture or at the root, and its Lua files under
+-- 'lua/lua_51' or at the root, where the plugin collector has already merged 'lua_51'.
+local function copyPluginLibraries(pluginDir, arch, appFolder)
+	local archDir = pathJoin(pluginDir, arch)
+
+	if (isDir(archDir)) then
+		copyDir(archDir, appFolder)
+	end
+
+	for file in lfs.dir(pluginDir) do
+		local src = pathJoin(pluginDir, file)
+
+		if (isFile(src) and isSharedLibrary(file)) then
+			copyFile(src, pathJoin(appFolder, file))
+		end
+	end
+end
+
+local function copyPluginScripts(pluginDir, resourcesFolder)
+	local luaDir = pathJoin(pluginDir, 'lua', 'lua_51')
+	local nestedLuaDir = pathJoin(resourcesFolder, 'lua', 'lua_51') .. dirSeparator
+
+	copyTree(pluginDir, resourcesFolder, function(file, dst)
+		return isScript(file) and dst:sub(1, #nestedLuaDir) ~= nestedLuaDir
+	end)
+
+	if (isDir(luaDir)) then
+		copyTree(luaDir, resourcesFolder, isScript)
+	end
+end
+
+local function copyPluginAssets(pluginDir, resourcesFolder)
+	-- a file of the project replaces the plugin's file at the same path
+	local function isMissingAsset(file, dst)
+		return not isScript(file) and not isFile(dst)
+	end
+
+	local assetDir = pathJoin(pluginDir, 'plugin')
+	local luaDir = pathJoin(pluginDir, 'lua', 'lua_51')
+
+	if (isDir(assetDir)) then
+		copyTree(assetDir, pathJoin(resourcesFolder, 'plugin'), isMissingAsset)
+	end
+
+	if (isDir(luaDir)) then
+		copyTree(luaDir, resourcesFolder, isMissingAsset)
+	end
+end
+
+-- The program that shows web views, in the folder it needs beside it
+local webViewProgram = "Solar2DWebView"
+local webViewFolderName = "webview"
+local webViewFunctions = { "newWebView", "showWebPopup" }
+
+-- Leaves out comments and texts, except a text that is the name of a web view function, as in native["newWebView"].
+local function getCodeOnly(source)
+	local parts = {}
+	local position = 1
+
+	while true do
+		local first = source:find("[%-%[\"']", position)
+
+		if (not first) then
+			break
+		end
+
+		local isComment = source:sub(first, first + 1) == "--"
+		local start = isComment and first + 2 or first
+		local quote = not isComment and source:match("^[\"']", first)
+		local level = source:match("^%[(=*)%[", start)
+		local textStart, textEnd, last
+
+		if (quote) then
+			textStart = first + 1
+			last = source:find("[\\" .. quote .. "]", textStart)
+
+			while last and source:sub(last, last) == "\\" do
+				last = source:find("[\\" .. quote .. "]", last + 2)
+			end
+
+			textEnd = last and last - 1
+		elseif (level) then
+			textStart = start + #level + 2
+			textEnd, last = source:find("]" .. level .. "]", textStart, true)
+			textEnd = textEnd and textEnd - 1
+		elseif (isComment) then
+			last = source:find("\n", start, true)
+		end
+
+		if (quote or level or isComment) then
+			local text = not isComment and source:sub(textStart, textEnd)
+			local isFunctionName = false
+
+			for i = 1, #webViewFunctions do
+				isFunctionName = isFunctionName or text == webViewFunctions[i]
+			end
+
+			parts[#parts + 1] = source:sub(position, first - 1)
+			parts[#parts + 1] = isComment and "\n" or isFunctionName and " " .. text .. " " or '""'
+			position = (last or #source) + 1
+		else
+			parts[#parts + 1] = source:sub(position, first)
+			position = first + 1
+		end
+	end
+
+	parts[#parts + 1] = source:sub(position)
+	return table.concat(parts)
+end
+
+-- True for a call of the function, and for native.<name> that is stored or passed on.
+local function isFunctionUsed(code, name)
+	local position = 1
+
+	while true do
+		local first, last = code:find("%f[%w_]" .. name .. "%f[^%w_]", position)
+
+		if (not first) then
+			return false
+		end
+
+		local before = code:sub(math.max(1, first - 100), first - 1)
+		local isDefinition = before:find("%f[%w_]function%s[%w_%s%.:]*$") or code:find("^%s*%]?%s*=[^=]", last + 1)
+		local isCall = code:find("^%s*%]?%s*[%({\"]", last + 1)
+		local isOfNative = before:find("%f[%w_]native%s*[%.%[]%s*$")
+
+		if (not isDefinition and (isCall or isOfNative)) then
+			return true
+		end
+
+		position = last + 1
+	end
+end
+
+-- Returns the path of a Lua file that uses web views, and the function it uses.
+local function findWebViewUse(folder, isExcluded, parentPath)
+	for file in lfs.dir(folder) do
+		local fullPath = pathJoin(folder, file)
+		local filePath = parentPath and parentPath .. "/" .. file or file
+
+		if (file ~= "." and file ~= ".." and not (isExcluded and isExcluded(filePath))) then
+			if (isDir(fullPath)) then
+				local foundPath, name = findWebViewUse(fullPath, isExcluded, filePath)
+
+				if (foundPath) then
+					return foundPath, name
+				end
+			elseif (isScript(file)) then
+				local script, message = io.open(fullPath, "rb")
+
+				if (script) then
+					local source = script:read("*a")
+					script:close()
+
+					local isCompiled = source:sub(1, 4) == "\27Lua"
+					local code = nil
+
+					for i = 1, #webViewFunctions do
+						local name = webViewFunctions[i]
+
+						if (isCompiled) then
+							-- the names a compiled script uses are zero-terminated texts
+							if (source:find(name .. "\0", 1, true)) then
+								return filePath, name
+							end
+						elseif (source:find(name, 1, true)) then
+							code = code or getCodeOnly(source)
+
+							if (isFunctionUsed(code, name)) then
+								return filePath, name
+							end
+						end
+					end
+				else
+					printf("%s WARNING: failed to look for web views in a file: %s", linuxBuilderPrefx, message)
+				end
+			end
+		end
+	end
+end
+
+-- Returns whether the app gets the program that shows web views, and why.
+local function needsWebViews(projectDir, pluginDir)
+	local linuxSettings = type(buildSettings) == "table" and buildSettings.linux
+
+	if (type(linuxSettings) == "table" and linuxSettings.webView ~= nil) then
+		local isWanted = linuxSettings.webView and true or false
+		return isWanted, sFormat("settings.linux.webView is %s in build.settings", tostring(isWanted))
+	end
+
+	local filePath, name = findWebViewUse(projectDir, getExcludePredecate(true))
+
+	if (filePath) then
+		return true, sFormat("%s uses native.%s", filePath, name)
+	end
+
+	filePath, name = findWebViewUse(pluginDir)
+
+	if (filePath) then
+		return true, sFormat("%s of a plugin uses native.%s", filePath, name)
+	end
+
+	return false, "no Lua file uses native." .. table.concat(webViewFunctions, " or native.")
+end
+
+-- Returns an error, or nil and a warning for an app whose web views will not show.
+local function addWebViews(appFolder, args, isNeeded, reason)
+	if (not isNeeded) then
+		printf("%s web views are left out, because %s", linuxBuilderPrefx, reason)
+		return
+	end
+
+	-- an app of that name has its program there, and the engine looks in both places
+	local isNameTaken = args.applicationName == webViewFolderName
+	local dstFolder = pathJoin(appFolder, isNameTaken and pathJoin("Resources", webViewFolderName) or webViewFolderName)
+
+	if (not isFile(pathJoin(args.webViewFolder, webViewProgram))) then
+		local warning = sFormat("WARNING: The web views of this app will not show. It needs them, because %s, but there is no %s in '%s'. Copy the folder 'Resources/webview' of a Solar2D Simulator for Linux to '%s'.",
+			reason, webViewProgram, args.webViewFolder, dstFolder)
+		log(linuxBuilderPrefx .. " " .. warning)
+		return nil, warning
+	end
+
+	mkdirs(dstFolder)
+	local ret = copyDir(args.webViewFolder, dstFolder)
+
+	if (ret ~= 0) then
+		return sFormat("%s Failed to copy %s to %s", linuxBuilderPrefx, args.webViewFolder, dstFolder)
+	end
+
+	printf("%s web views are included, because %s", linuxBuilderPrefx, reason)
+end
+
 local function makeApp(arch, linuxAppFolder, template, args, templateName)
 	-- sanity check
 	local archivesize = lfs.attributes(template, "size")
@@ -509,22 +853,14 @@ local function makeApp(arch, linuxAppFolder, template, args, templateName)
 
 	local pluginDownloadDir = pathJoin(args.tmpDir, "pluginDownloadDir")
 	local pluginExtractDir = pathJoin(args.tmpDir, "Plugins")
-	local binPlugnDir = pathJoin(pluginExtractDir, arch)
-	local luaPluginDir = pathJoin(pluginExtractDir, 'lua', 'lua_51')
-
-	if (isDir(luaPluginDir)) then
-		copyDir(luaPluginDir, resourcesFolder)
-	end
-	
-	if (isDir(binPlugnDir)) then
-		copyDir(binPlugnDir, linuxAppFolder)
-	end
+	copyPluginLibraries(pluginExtractDir, arch, linuxAppFolder)
+	copyPluginScripts(pluginExtractDir, resourcesFolder)
 
 	ret = copyDir(args.srcDir, resourcesFolder)
 	if (ret ~= 0) then
 		return sFormat("%s Failed to copy %s to %s", linuxBuilderPrefx, args.srcDir, resourcesFolder)
 	end
-	printf(sFormat("%s Copied app files from %s to %s", linuxBuilderPrefx, args.srcDir, resourcesFolder))
+	printf("%s Copied app files from %s to %s", linuxBuilderPrefx, args.srcDir, resourcesFolder)
 
 	-- compile .lua
 	local rc = compileScriptsAndMakeCAR(args.linuxParams, resourcesFolder, resourcesFolder, resourcesFolder)
@@ -553,15 +889,37 @@ local function makeApp(arch, linuxAppFolder, template, args, templateName)
 	-- delete unused files
 	deleteUnusedFiles(resourcesFolder, getExcludePredecate())
 
+	-- after the excludes, which are the project's and do not apply to plugins
+	copyPluginAssets(pluginExtractDir, resourcesFolder)
+
+	-- the value of system.getInfo("appVersionString")
+	local versionFile, versionError = io.open(pathJoin(resourcesFolder, "app.version"), "wb")
+
+	if (not versionFile) then
+		return sFormat("%s failed to write the version file: %s", linuxBuilderPrefx, versionError)
+	end
+
+	versionFile:write(args.versionName or "", "\n")
+	versionFile:close()
+
+	local isWebViewNeeded, webViewReason = needsWebViews(args.srcDir, pluginExtractDir)
+	local webViewError, webViewWarning = addWebViews(linuxAppFolder, args, isWebViewNeeded, webViewReason)
+
+	if (webViewError) then
+		return webViewError
+	end
+
 	-- remove plugin dirs
 	removeDir(pluginDownloadDir)
 	removeDir(pluginExtractDir)
 
 	-- remove empty folders
 --fixme	os.execute(sFormat('find "%s" -type d -empty -delete', linuxAppFolder))
+
+	return nil, webViewWarning
 end
 
--- global script to call from C++
+-- global script to call from C++, returns an error, or nil and a warning about the app that was built
 function linuxPackageApp(args)
 	debugBuildProcess = tonumber(args.debugBuildProcess) or 0
 
@@ -591,7 +949,13 @@ function linuxPackageApp(args)
 	mkdirs(pluginsFolder)
 	local pluginDownloadDir = pathJoin(args.tmpDir, "pluginDownloadDir")
 	mkdirs(pluginDownloadDir)
-	local msg = linuxDownloadPlugins(args.buildRevision, pluginDownloadDir, pluginsFolder)
+	local msg = nil
+
+	-- CoronaBuilder has already downloaded and unpacked the plugins
+	if not args.pluginsDownloaded then
+		msg = linuxDownloadPlugins(args.buildRevision, pluginDownloadDir, pluginsFolder)
+	end
+
 	if type(msg) == 'string' then
 		return msg
 	end
@@ -616,6 +980,10 @@ function linuxPackageApp(args)
 		-- create app folder
 		local linuxAppFolder = pathJoin(args.dstDir, args.applicationName) .. '.Linux'
 		if isDir(linuxAppFolder) then
+			if isInFolder(args.srcDir, linuxAppFolder) then
+				return sFormat("%s The build would delete the project, because the project is in the folder that the app is built to:\n   %s\nPlease choose another destination directory or another application name.", linuxBuilderPrefx, linuxAppFolder)
+			end
+
 			removeDir(linuxAppFolder)
 			log("Deleting existing directory " .. linuxAppFolder)
 		end
@@ -626,14 +994,13 @@ function linuxPackageApp(args)
 		local templateFilename = getLastPathComponent(template);
 		log3('templateFilename: ' .. templateFilename)
 
-		local rc = makeApp('x86-64', linuxAppFolder, template, args, templateFilename:sub(1, templateFilename:len() - 4))
+		local rc, warning = makeApp('x86-64', linuxAppFolder, template, args, templateFilename:sub(1, templateFilename:len() - 4))
 
 		if (rc ~= nil) then
 			return rc
 		end
 		printf("%s build finished in %s seconds", linuxBuilderPrefx, os.difftime(os.time(), startTime))
+		log('Linux builder ended')
+		return nil, warning
 	end
-	
-	log('Linux builder ended')
-	return nil 
 end
