@@ -1109,16 +1109,28 @@ PlatformSimulator::GetHingeBounds( Real& x, Real& y, Real& width, Real& height, 
 		return false;
 	}
 
+	const Display& display = fPlayer->GetRuntime().GetDisplay();
+	HingeBoundsForOrientation(
+		fUnfoldedHingeIsVertical, fUnfoldedScreenIsWide, GetContentOrientation(),
+		Rtt_IntToReal( display.DeviceWidth() ), Rtt_IntToReal( display.DeviceHeight() ),
+		x, y, width, height, isVertical );
+	return true;
+}
+
+void
+PlatformSimulator::HingeBoundsForOrientation(
+	bool unfoldedHingeIsVertical, bool unfoldedScreenIsWide, DeviceOrientation::Type orientation,
+	Real portraitWidth, Real portraitHeight, Real& x, Real& y, Real& width, Real& height, bool& isVertical )
+{
 	// The skins draw no hinge, so assume it splits the open screen down the middle with no thickness.
 	// The engine takes a wide inner screen as its portrait size (see MacSimulator::ScreenSizeForEngine),
 	// so the hinge in the art is turned for the app's orientation relative to the art's.
-	bool artIsSideways = fUnfoldedScreenIsWide;
-	bool appIsSideways = DeviceOrientation::IsSideways( GetContentOrientation() );
-	isVertical = ( fUnfoldedHingeIsVertical == ( artIsSideways == appIsSideways ) );
+	bool artIsSideways = unfoldedScreenIsWide;
+	bool appIsSideways = DeviceOrientation::IsSideways( orientation );
+	isVertical = ( unfoldedHingeIsVertical == ( artIsSideways == appIsSideways ) );
 
-	const Display& display = fPlayer->GetRuntime().GetDisplay();
-	Real viewWidth = Rtt_IntToReal( appIsSideways ? display.DeviceHeight() : display.DeviceWidth() );
-	Real viewHeight = Rtt_IntToReal( appIsSideways ? display.DeviceWidth() : display.DeviceHeight() );
+	Real viewWidth = ( appIsSideways ? portraitHeight : portraitWidth );
+	Real viewHeight = ( appIsSideways ? portraitWidth : portraitHeight );
 
 	if ( isVertical )
 	{
@@ -1134,7 +1146,6 @@ PlatformSimulator::GetHingeBounds( Real& x, Real& y, Real& width, Real& height, 
 		width = viewWidth;
 		height = Rtt_REAL_0;
 	}
-	return true;
 }
 
 void

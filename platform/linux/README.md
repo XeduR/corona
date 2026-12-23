@@ -83,12 +83,14 @@ Give the project's folder or its `main.lua`:
 build/Solar2DSimulator /path/to/project
 ```
 
-The options are those of the Simulator on Windows:
+The options are those of the Simulators on Windows and macOS:
 
 - `-singleton`: closes the Simulator that was started earlier with this option.
 - `-debug`: connects the project to a Lua debugger on port 8171.
 - `-allowluaexit`: lets `os.exit()` in a project end the Simulator. Without it, the project is closed and the Simulator stays open.
 - `-no-console`: prints to the terminal and opens no console window.
+- `-skin NAME`: starts with this device and remembers it. Each project that is opened later starts on it too, and a relaunch keeps the device chosen in View > View As. An unknown name gives a warning and the Samsung Galaxy S21. The name is that of the custom device, or that of a skin file without `.lua`, for example `iPhoneX`. The skin files are in `Resources/Skins` beside the Simulator and in `~/.Solar2D/Skins`.
+- `-run FILE`: runs a Lua script that was compiled with `luac`, without a window and without a display, and ends. `print()` goes to standard output, and `os.exit()` sets the exit code. The script has the libraries that need no running app, such as `io`, `lfs`, `json`, `sqlite3`, `socket` and `crypto`. `display`, `system`, `Runtime`, `timer`, `transition`, `network`, `physics`, `store`, `composer` and `widget` are missing. A file that is not a compiled script is ignored with a warning, and the Simulator starts.
 
 `Solar2DConsole` runs a built Linux app and shows its output. The arguments after `-args` go to the app, and without a path it asks for the app:
 

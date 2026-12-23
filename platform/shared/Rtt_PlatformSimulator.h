@@ -240,6 +240,10 @@ class PlatformSimulator
 		static int ReservedRegionsForOrientation(
 			const SkinReservedRegions& regions, DeviceOrientation::Type orientation,
 			Real portraitWidth, Real portraitHeight, MPlatform::ReservedRegion *outRegions, int maxCount );
+		// Where an unfolded foldable's hinge is for an orientation, on a screen whose portrait size is given in pixels.
+		static void HingeBoundsForOrientation(
+			bool unfoldedHingeIsVertical, bool unfoldedScreenIsWide, DeviceOrientation::Type orientation,
+			Real portraitWidth, Real portraitHeight, Real& x, Real& y, Real& width, Real& height, bool& isVertical );
 		DeviceOrientation::Type GetOrientation() const { return (DeviceOrientation::Type)fOrientation; }
 		virtual const char *GetOSName() const { return "simulator"; }
 

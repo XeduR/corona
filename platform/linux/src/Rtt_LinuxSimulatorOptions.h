@@ -32,5 +32,11 @@ namespace Rtt
 
 		/// A folder or a main.lua, or empty
 		std::string projectPath;
+
+		/// The device to start with, or empty
+		std::string skinName;
+
+		/// A compiled Lua script to run without a window, or empty
+		std::string scriptPath;
 	};
 }

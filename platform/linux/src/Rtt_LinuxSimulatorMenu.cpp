@@ -79,6 +79,7 @@ namespace Rtt
 		{ Entry::kItem, "Rotate &Left", "Ctrl+Left Arrow", sdl::OnRotateLeft, SDLK_LEFT, KMOD_CTRL },
 		{ Entry::kItem, "Rotate &Right", "Ctrl+Right Arrow", sdl::OnRotateRight, SDLK_RIGHT, KMOD_CTRL },
 		{ Entry::kItem, "Shake", "Ctrl+Up Arrow", sdl::OnShake, SDLK_UP, KMOD_CTRL, &SolarSimulator::IsProjectRunning },
+		{ Entry::kItem, "Unfold", "Ctrl+Shift+F", sdl::OnFold, SDLK_f, KMOD_CTRL | KMOD_SHIFT, &SolarSimulator::CanFold },
 		{ Entry::kSeparator },
 		{ Entry::kItem, "&Back", "Alt+Left", sdl::OnNavigateBack, SDLK_LEFT, KMOD_ALT, &SolarSimulator::CanNavigateBack },
 		{ Entry::kSeparator },
@@ -422,7 +423,9 @@ namespace Rtt
 		}
 		else
 		{
-			const char* label = entry.event == sdl::OnSuspendResume && fSimulator->IsSuspended() ? "Resume" : entry.label;
+			const char* label = entry.event == sdl::OnSuspendResume && fSimulator->IsSuspended() ? "Resume"
+				: entry.event == sdl::OnFold && fSimulator->IsUnfolded() ? "Fold"
+				: entry.label;
 
 			// A narrow window has no room for the shortcuts.
 			const char* shortcutText = IsWrapped() ? NULL : entry.shortcutText;

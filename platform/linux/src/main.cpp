@@ -13,6 +13,11 @@
 #include "Rtt_LinuxSimulatorOptions.h"
 #include "Rtt_LinuxUtils.h"
 #include "Rtt_LinuxConsole.h"
+#include "Rtt_LinuxConsolePlatform.h"
+#include "Rtt_LuaContext.h"
+#include <errno.h>
+#include <string.h>
+#include <unistd.h>
 
 using namespace std;
 
@@ -31,6 +36,51 @@ static void SetWindowFramePluginFolder()
 	}
 }
 
+#ifdef Rtt_SIMULATOR
+static bool IsCompiledScript(const string& path)
+{
+	if (access(path.c_str(), R_OK) != 0)
+	{
+		fprintf(stderr, "WARNING: -run is ignored, because %s cannot be read: %s\n", path.c_str(), strerror(errno));
+		return false;
+	}
+
+	if (!Rtt::LuaContext::IsBinaryLua(path.c_str()))
+	{
+		fprintf(stderr, "WARNING: -run is ignored, because %s is not a compiled Lua script.\n", path.c_str());
+		return false;
+	}
+
+	return true;
+}
+
+// Like on macOS, the script has the Lua libraries but no runtime, and an error in it does not change the exit code.
+static void RunScript(const string& path, bool isDebuggerEnabled)
+{
+	const string programDir = GetStartupPath(NULL);
+	Rtt::LinuxConsolePlatform platform((programDir + "/Resources").c_str(), "", "/tmp", "", "", "", programDir.c_str());
+
+	Rtt::LuaContext* context = Rtt::LuaContext::New(&platform.GetAllocator(), platform);
+	context->Initialize(platform, NULL);
+
+	// These two crash without a runtime, and without a loader require() reports an error.
+	lua_State* L = context->L();
+	lua_getglobal(L, "package");
+	lua_getfield(L, -1, "preload");
+
+	for (const char* library : { "physics", "store" })
+	{
+		lua_pushnil(L);
+		lua_setfield(L, -2, library);
+	}
+
+	lua_pop(L, 2);
+
+	context->DoFile(path.c_str(), isDebuggerEnabled, 0);
+	Rtt::LuaContext::Delete(context);
+}
+#endif
+
 int main(int argc, char* argv[])
 {
 	SetWindowFramePluginFolder();
@@ -45,6 +95,19 @@ int main(int argc, char* argv[])
 	{
 		Rtt::LinuxSimulatorOptions::PrintHelp();
 		return 0;
+	}
+
+	if (!options.scriptPath.empty())
+	{
+		// A shell does not expand the "~" in -run=~/script.lu.
+		const bool isInHome = options.scriptPath.compare(0, 2, "~/") == 0;
+		const string scriptPath = isInHome ? GetHomePath() + options.scriptPath.substr(1) : options.scriptPath;
+
+		if (IsCompiledScript(scriptPath))
+		{
+			RunScript(scriptPath, options.isDebuggerEnabled);
+			return 0;
+		}
 	}
 
 	if (options.isConsoleEnabled)

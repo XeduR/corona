@@ -125,6 +125,7 @@ namespace Rtt
 		, fIsWithoutEmoji(false)
 		, fIsFontSizeScaled(true)
 		, fAlignment(LinuxTextEditor::Alignment::kLeft)
+		, fHasBackground(true)
 		, fHasTextColor(false)
 		, fTextColor(kTextColor)
 		, fIsPlaceholderNil(true)
@@ -239,6 +240,10 @@ namespace Rtt
 		else if (strcmp("isEditable", key) == 0 && !fIsSingleLine)
 		{
 			lua_pushboolean(L, !fIsReadOnly);
+		}
+		else if (strcmp("hasBackground", key) == 0)
+		{
+			lua_pushboolean(L, fHasBackground);
 		}
 		else if (strcmp("margin", key) == 0)
 		{
@@ -359,6 +364,16 @@ namespace Rtt
 				fPlaceholder = fIsPlaceholderNil ? "" : lua_tostring(L, valueIndex);
 			}
 		}
+		else if (strcmp("hasBackground", key) == 0)
+		{
+			// Like on macOS, any value is taken as true or false, and only the text field warns about other types.
+			if (valueType != LUA_TBOOLEAN && fIsSingleLine)
+			{
+				CoronaLuaWarning(L, "Invalid value type was assigned to the native %s.%s property.", typeName, key);
+			}
+
+			fHasBackground = lua_toboolean(L, valueIndex);
+		}
 		else if (strcmp("autocorrectionType", key) == 0 || strcmp("spellCheckingType", key) == 0 || strcmp("clearButtonMode", key) == 0)
 		{
 			CoronaLuaWarning(L, "Native %s on Linux do not support the \"%s\" property.", fIsSingleLine ? "TextFields" : "TextBoxes", key);
@@ -420,7 +435,7 @@ namespace Rtt
 			ColorUnion color;
 			color.pixel = LuaLibDisplay::toColor(L, 2, object->IsByteColorRange());
 			object->fHasTextColor = true;
-			object->fTextColor = IM_COL32(color.rgba.r, color.rgba.g, color.rgba.b, 255);
+			object->fTextColor = IM_COL32(color.rgba.r, color.rgba.g, color.rgba.b, color.rgba.a);
 		}
 
 		return 0;
@@ -1387,13 +1402,19 @@ namespace Rtt
 			int begin = x;
 			u32string shown = fIsSecure ? u32string(fComposition.size(), kSecureCharacter) : fComposition;
 			x = AddGlyphs(glyphs, shown, x, top + fFont->GetAscent(), fTextColor);
-			drawList.AddRectFilled(ToWindow(begin, top), ToWindow(x, top + lineHeight), kBackgroundColor);
+
+			if (fHasBackground)
+			{
+				drawList.AddRectFilled(ToWindow(begin, top), ToWindow(x, top + lineHeight), kBackgroundColor);
+			}
+
 			drawList.AddRectFilled(ToWindow(begin, top + lineHeight - 1), ToWindow(x, top + lineHeight), fTextColor);
 		}
 
 		if ((SDL_GetTicks() - fCaretTime) / kCaretBlinkTime % 2 == 0)
 		{
-			drawList.AddRectFilled(ToWindow(x, top), ToWindow(x + 1, top + lineHeight), kTextColor);
+			// On the art of a game, only the colour of the text is sure to be visible.
+			drawList.AddRectFilled(ToWindow(x, top), ToWindow(x + 1, top + lineHeight), fHasBackground ? kTextColor : fTextColor | IM_COL32_A_MASK);
 		}
 	}
 
@@ -1401,7 +1422,8 @@ namespace Rtt
 	{
 		ScrollBar bar = GetScrollBar();
 
-		if (bar.area.Width() == 0)
+		// Without a background, the bar is hidden while all lines fit, like on macOS.
+		if (bar.area.Width() == 0 || (!fHasBackground && bar.thumbHeight == 0))
 		{
 			return;
 		}
@@ -1457,8 +1479,11 @@ namespace Rtt
 		Area client = GetClientArea();
 		bool hasFocus = HasFocus();
 
-		drawList.AddRectFilled(ToWindow(area.left, area.top), ToWindow(area.right, area.bottom), hasFocus ? kFocusColor : kBorderColor);
-		drawList.AddRectFilled(ToWindow(area.left + 1, area.top + 1), ToWindow(area.right - 1, area.bottom - 1), fIsReadOnly && !fHasTextColor ? kReadOnlyBackgroundColor : kBackgroundColor);
+		if (fHasBackground)
+		{
+			drawList.AddRectFilled(ToWindow(area.left, area.top), ToWindow(area.right, area.bottom), hasFocus ? kFocusColor : kBorderColor);
+			drawList.AddRectFilled(ToWindow(area.left + 1, area.top + 1), ToWindow(area.right - 1, area.bottom - 1), fIsReadOnly && !fHasTextColor ? kReadOnlyBackgroundColor : kBackgroundColor);
+		}
 
 		vector<DrawnGlyph> glyphs;
 		fFont->BeginFrame();

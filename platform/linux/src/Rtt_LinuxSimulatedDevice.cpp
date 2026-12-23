@@ -123,6 +123,56 @@ namespace Rtt
 	}
 
 	//
+	// DeviceConfig
+	//
+
+	DeviceConfig::DeviceConfig(Rtt_Allocator& allocator)
+		: PlatformSimulator::Config(allocator)
+		, naturalOrientation(DeviceOrientation::kUpright)
+		, isUnfolded(false)
+	{
+	}
+
+	bool DeviceConfig::Load(const string& path, bool isUnfoldedWanted)
+	{
+		PlatformSimulator::LoadConfig(path.c_str(), *this, isUnfoldedWanted);
+
+		if (!configLoaded || screenWidth <= 0 || screenHeight <= 0)
+		{
+			return false;
+		}
+
+		isUnfolded = isFoldable && isUnfoldedWanted;
+		naturalOrientation = DeviceOrientation::kUpright;
+
+		// The wide screen of a foldable device is drawn for landscapeLeft.
+		if (isFoldable && screenWidth > screenHeight)
+		{
+			naturalOrientation = DeviceOrientation::kSidewaysLeft;
+			swap(screenWidth, screenHeight);
+			swap(iosPointWidth, iosPointHeight);
+		}
+
+		return true;
+	}
+
+	bool DeviceConfig::GetHinge(DeviceOrientation::Type orientation, MPlatform::ReservedRegion& hinge, bool& isVertical) const
+	{
+		if (!isUnfolded)
+		{
+			return false;
+		}
+
+		// The device lies flat, so the hinge does not separate the parts of the screen.
+		hinge.kind = MPlatform::ReservedRegion::kDivision;
+		hinge.isActive = false;
+		PlatformSimulator::HingeBoundsForOrientation(unfoldedHingeIsVertical, unfoldedScreenIsWide, orientation,
+			Rtt_FloatToReal(screenWidth), Rtt_FloatToReal(screenHeight), hinge.x, hinge.y, hinge.width, hinge.height, isVertical);
+
+		return true;
+	}
+
+	//
 	// LinuxSimulatedDevice
 	//
 
@@ -135,12 +185,13 @@ namespace Rtt
 		, fNextFrame(&fFrames[1])
 		, fSkin(TargetDevice::kUnknownSkin)
 		, fNextSkin(TargetDevice::kUnknownSkin)
+		, fUnfoldedSkin(TargetDevice::kUnknownSkin)
 		, fOrientation(DeviceOrientation::kUpright)
 		, fZoom(kMaxZoom)
 	{
 	}
 
-	void LinuxSimulatedDevice::Load()
+	void LinuxSimulatedDevice::Load(const string& name)
 	{
 		if (!Rtt_IsDirectory(GetUserSkinsPath().c_str()))
 		{
@@ -172,6 +223,12 @@ namespace Rtt
 			return;
 		}
 
+		if (!name.empty() && SelectByName(name))
+		{
+			UseNext();
+			return;
+		}
+
 		string label = GetText(fPreferences, kSkinPreference, "");
 		string error;
 
@@ -198,12 +255,31 @@ namespace Rtt
 		UseNext();
 	}
 
+	bool LinuxSimulatedDevice::SelectByName(const string& name)
+	{
+		TargetDevice::Skin skin = TargetDevice::kCustomSkin;
+
+		if (name != CustomDevice(fPreferences).name)
+		{
+			// For an unknown label, this prints a warning and returns the default skin.
+			skin = TargetDevice::SkinForLabel(name.c_str());
+		}
+
+		string error;
+
+		if (!Select(skin, error))
+		{
+			Rtt_LogException("WARNING: Skin '%s' is ignored: %s\n", name.c_str(), error.c_str());
+			return false;
+		}
+
+		return true;
+	}
+
 	bool LinuxSimulatedDevice::LoadSkin(TargetDevice::Skin skin)
 	{
 		const string path = skin == TargetDevice::kCustomSkin ? GetCustomSkinPath() : TargetDevice::LuaObjectFileFromSkin(skin);
-		PlatformSimulator::LoadConfig(path.c_str(), *fNextConfig);
-
-		const bool isValid = fNextConfig->configLoaded && fNextConfig->screenWidth > 0 && fNextConfig->screenHeight > 0;
+		const bool isValid = fNextConfig->Load(path, skin == fUnfoldedSkin);
 		fNextSkin = isValid ? skin : TargetDevice::kUnknownSkin;
 		fNextFrame->Clear();
 
@@ -260,6 +336,22 @@ namespace Rtt
 		return true;
 	}
 
+	bool LinuxSimulatedDevice::Fold(const SDL_Point& availableSize, string& error)
+	{
+		const TargetDevice::Skin previousSkin = fUnfoldedSkin;
+		fUnfoldedSkin = fConfig->isUnfolded ? TargetDevice::kUnknownSkin : fSkin;
+
+		if (!Select(fSkin, error))
+		{
+			fUnfoldedSkin = previousSkin;
+			return false;
+		}
+
+		UseNext();
+		ResetZoom(availableSize);
+		return true;
+	}
+
 	bool LinuxSimulatedDevice::SaveCustomSkin(const CustomDevice& device) const
 	{
 		const string templatePath = GetSystemSkinsPath() + "/CustomDevice.lua.template";
@@ -306,8 +398,8 @@ namespace Rtt
 			fConfig->isUprightOrientationPortrait = !fConfig->isUprightOrientationPortrait;
 		}
 
-		fZoom = fPreferences.HasItem(kZoomPreference) ? fPreferences[kZoomPreference].to_int() : GetFittingZoom(availableSize);
 		SetOrientation(orientation);
+		ResetZoom(availableSize);
 	}
 
 	void LinuxSimulatedDevice::SetOrientation(DeviceOrientation::Type orientation)
@@ -319,6 +411,11 @@ namespace Rtt
 			: 0;
 
 		SetZoom(fZoom);
+	}
+
+	DeviceOrientation::Type LinuxSimulatedDevice::GetPictureOrientation(DeviceOrientation::Type orientation) const
+	{
+		return DeviceOrientation::GetRelativeOrientation(fConfig->naturalOrientation, orientation);
 	}
 
 	DeviceView LinuxSimulatedDevice::GetView(DeviceOrientation::Type orientation, int zoom) const
@@ -342,11 +439,14 @@ namespace Rtt
 	{
 		const int width = fFrame->GetWidth();
 		const int height = fFrame->GetHeight();
+		const bool isPictureSideways = DeviceOrientation::IsSideways(fConfig->naturalOrientation);
+		const float screenWidth = isPictureSideways ? fConfig->screenHeight : fConfig->screenWidth;
+		const float screenHeight = isPictureSideways ? fConfig->screenWidth : fConfig->screenHeight;
 
 		// The origin of a skin is at the bottom left.
 		const int left = (int)(fConfig->screenOriginX + 0.5f);
-		const int right = (int)(fConfig->screenOriginX + fConfig->screenWidth + 0.5f);
-		const int top = height - (int)(fConfig->screenOriginY + fConfig->screenHeight + 0.5f);
+		const int right = (int)(fConfig->screenOriginX + screenWidth + 0.5f);
+		const int top = height - (int)(fConfig->screenOriginY + screenHeight + 0.5f);
 		const int bottom = height - (int)(fConfig->screenOriginY + 0.5f);
 
 		// The size of the picture and the edges of the screen in it, turned with the device
@@ -354,7 +454,7 @@ namespace Rtt
 		SDL_Point first = { left, top };
 		SDL_Point last = { right, bottom };
 
-		switch (orientation)
+		switch (GetPictureOrientation(orientation))
 		{
 		case DeviceOrientation::kSidewaysLeft:
 			size = { height, width };
@@ -397,6 +497,11 @@ namespace Rtt
 		}
 
 		return kMinZoom;
+	}
+
+	void LinuxSimulatedDevice::ResetZoom(const SDL_Point& availableSize)
+	{
+		SetZoom(fPreferences.HasItem(kZoomPreference) ? fPreferences[kZoomPreference].to_int() : GetFittingZoom(availableSize));
 	}
 
 	void LinuxSimulatedDevice::SetZoom(int zoom)

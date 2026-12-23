@@ -195,7 +195,7 @@ namespace Rtt
 		fConfig["relaunchOnFileChange"] = "Ask";
 		fConfig.Load(GetConfigPath(HOMESCREEN_ID));
 
-		fDevice.Load();
+		fDevice.Load(fOptions.skinName);
 
 		// saved passwords
 		fPwdStore.Load(GetKeystorePath(HOMESCREEN_ID), true);
@@ -586,7 +586,7 @@ namespace Rtt
 			}
 			else if (ReadRecentDocs(recentDocs))
 			{
-				OnOpen(recentDocs[0].second);
+				OnOpen(recentDocs[0].second, true);
 			}
 			else
 			{
@@ -662,6 +662,10 @@ namespace Rtt
 
 		case sdl::OnRotateRight:
 			OnRotate(true);
+			break;
+
+		case sdl::OnFold:
+			OnFold();
 			break;
 
 		case sdl::OnZoomIn:
@@ -740,7 +744,7 @@ namespace Rtt
 	{
 		if (fIsProjectOpen)
 		{
-			OnOpen(string(GetAppPath()));
+			OnOpen(string(GetAppPath()), true);
 		}
 	}
 
@@ -1071,7 +1075,7 @@ namespace Rtt
 		// Without its folder, the project would adopt another sandbox.
 		MakePrivateDirectory(sandboxPath);
 
-		OnOpen(projectFolder);
+		OnOpen(projectFolder, true);
 	}
 
 	void SolarSimulator::AdoptSandbox(const string& projectFolder)
@@ -1165,6 +1169,12 @@ namespace Rtt
 			orientation = fDevice.GetOrientation();
 		}
 
+		fDevice.Start(orientation, GetAvailableSize());
+		return PrepareView();
+	}
+
+	SDL_Point SolarSimulator::GetAvailableSize() const
+	{
 		SDL_Rect screen;
 		int top = 0;
 
@@ -1174,8 +1184,7 @@ namespace Rtt
 		}
 
 		SDL_GetWindowBordersSize(fWindow, &top, NULL, NULL, NULL);
-		fDevice.Start(orientation, { screen.w, screen.h - top - GetMenuHeight() });
-		return PrepareView();
+		return { screen.w, screen.h - top - GetMenuHeight() };
 	}
 
 	DeviceView SolarSimulator::PrepareView()
@@ -1185,6 +1194,11 @@ namespace Rtt
 		if (fDevice.GetFrame().IsLoaded())
 		{
 			fScreenBuffer.Create(view.screen.w, view.screen.h);
+		}
+		else
+		{
+			// Without a picture, the project fills the window.
+			fScreenBuffer.Release();
 		}
 
 		return view;
@@ -1209,7 +1223,7 @@ namespace Rtt
 		const int menuHeight = GetMenuHeight();
 		const SDL_Point size = fDevice.GetView().size;
 
-		fDevice.GetFrame().Draw(drawList, { 0, menuHeight, size.x, size.y }, fDevice.GetOrientation());
+		fDevice.GetFrame().Draw(drawList, { 0, menuHeight, size.x, size.y }, fDevice.GetPictureOrientation());
 
 		if (IsSuspended() && IsSuspendedScreenVisible())
 		{
@@ -1292,6 +1306,36 @@ namespace Rtt
 		fContext->Rotate(fDevice.GetOrientation(), PrepareView());
 	}
 
+	void SolarSimulator::OnFold()
+	{
+		if (!CanFold())
+		{
+			return;
+		}
+
+		// Display::DeviceSizeChanged() cannot repeat a rotation to an orientation that the project does not support.
+		const DeviceOrientation::Type orientation = fContext->GetContentOrientation();
+		const bool isClockwise = DeviceOrientation::CalculateRotation(fDevice.GetOrientation(), orientation) != 90;
+
+		for (int i = 0; i < 3 && fDevice.GetOrientation() != orientation; i++)
+		{
+			OnRotate(isClockwise);
+		}
+
+		string error;
+
+		if (!fDevice.Fold(GetAvailableSize(), error))
+		{
+			ShowMessage(new DlgMessage("Warning", error));
+			return;
+		}
+
+		const DeviceView view = PrepareView();
+		fScreenBuffer.SetAntialiased(GetRuntime()->GetDisplay().IsAntialiased());
+		fContext->ChangeScreen(fDevice.GetConfig(), view);
+		PlaceWindow();
+	}
+
 	void SolarSimulator::OnViewAsChanged(TargetDevice::Skin skin)
 	{
 		string error;
@@ -1314,7 +1358,7 @@ namespace Rtt
 		}
 	}
 
-	void SolarSimulator::OnOpen(const string& path)
+	void SolarSimulator::OnOpen(const string& path, bool isRelaunch)
 	{
 		string error;
 		string folder = FindProjectFolder(path, error);
@@ -1331,8 +1375,16 @@ namespace Rtt
 			}
 
 			ShowMessage(new DlgMessage("Solar2D Simulator", error));
+			return;
 		}
-		else if (!LoadApp(folder))
+
+		// Like on macOS, each project that is opened starts on the device of -skin, and a relaunch keeps the current one.
+		if (!isRelaunch && !fOptions.skinName.empty())
+		{
+			fDevice.SelectByName(fOptions.skinName);
+		}
+
+		if (!LoadApp(folder))
 		{
 			OnClose();
 			ShowMessage(new DlgMessage("Warning", "Failed to load Corona project."));

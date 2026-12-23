@@ -13,12 +13,19 @@
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
+#include <filesystem>
 
 namespace Rtt
 {
 	static bool IsYesOrNo(const char* text)
 	{
 		return text && (strcasecmp(text, "yes") == 0 || strcasecmp(text, "no") == 0);
+	}
+
+	static bool IsProject(const std::filesystem::path& path)
+	{
+		std::error_code error;
+		return std::filesystem::is_regular_file(path.filename() == "main.lua" ? path : path / "main.lua", error);
 	}
 
 	LinuxSimulatorOptions::LinuxSimulatorOptions(int argc, char* argv[])
@@ -48,6 +55,25 @@ namespace Rtt
 			if (strcasecmp(name.c_str(), "project") == 0)
 			{
 				projectPath = value.empty() && i + 1 < argc ? argv[++i] : value;
+				continue;
+			}
+
+			const bool isSkin = strcasecmp(name.c_str(), "skin") == 0;
+
+			if (isSkin || strcasecmp(name.c_str(), "run") == 0)
+			{
+				// What follows a forgotten value is still read as an option or as the project.
+				if (value.empty() && i + 1 < argc && argv[i + 1][0] != '-' && !(isSkin && IsProject(argv[i + 1])))
+				{
+					value = argv[++i];
+				}
+
+				if (value.empty())
+				{
+					fprintf(stderr, "WARNING: -%s is ignored, because %s is missing.\n", name.c_str(), isSkin ? "the name of the device" : "the script");
+				}
+
+				(isSkin ? skinName : scriptPath) = value;
 				continue;
 			}
 
@@ -97,6 +123,8 @@ namespace Rtt
 			"  -help           Shows this help.\n"
 			"  -no-console     Prints to the terminal and opens no console window.\n"
 			"  -project PATH   Opens the project, like the path alone.\n"
-			"  -singleton      Closes the Simulator that was started with -singleton earlier.\n");
+			"  -run FILE       Runs a compiled Lua script without a window, and ends.\n"
+			"  -singleton      Closes the Simulator that was started with -singleton earlier.\n"
+			"  -skin NAME      Starts with this device: the name of a skin file, such as iPhoneX, or of the custom device.\n");
 	}
 }

@@ -380,11 +380,14 @@ namespace Rtt
 			return;
 		}
 
+		// Pictures keep their own colours, but are as transparent as the text around them.
+		ImU32 drawnColor = glyph.isColored ? color | (IM_COL32_WHITE & ~IM_COL32_A_MASK) : color;
+
 		ImVec2 topLeft(x + glyph.left, baseline - glyph.top);
 		ImVec2 bottomRight(topLeft.x + glyph.width, topLeft.y + glyph.height);
 		ImVec2 textureTopLeft((float)glyph.x / fTextureWidth, (float)glyph.y / fTextureHeight);
 		ImVec2 textureBottomRight((float)(glyph.x + glyph.width) / fTextureWidth, (float)(glyph.y + glyph.height) / fTextureHeight);
 
-		drawList.AddImage((ImTextureID)(intptr_t)fTexture, topLeft, bottomRight, textureTopLeft, textureBottomRight, glyph.isColored ? IM_COL32_WHITE : color);
+		drawList.AddImage((ImTextureID)(intptr_t)fTexture, topLeft, bottomRight, textureTopLeft, textureBottomRight, drawnColor);
 	}
 }; // namespace Rtt

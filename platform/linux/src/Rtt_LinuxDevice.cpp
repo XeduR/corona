@@ -22,6 +22,19 @@
 
 namespace Rtt
 {
+#ifdef Rtt_AUTHORING_SIMULATOR
+	/// Tells a new listener the state of the simulated device, once Runtime:addEventListener() has returned.
+	class LinuxFoldEventTask : public Task
+	{
+	public:
+		LinuxFoldEventTask(SolarAppContext& context) : fContext(context) {}
+		void operator()(Scheduler& sender) override { fContext.DispatchFoldEvent(); }
+
+	private:
+		SolarAppContext& fContext;
+	};
+#endif
+
 	static utsname uts;
 
 	static std::string ReadFirstLine(const std::string& filePath)
@@ -123,8 +136,10 @@ namespace Rtt
 		{
 		case MPlatformDevice::kGyroscopeEvent:
 		case MPlatformDevice::kHeadingEvent:
-		case MPlatformDevice::kFoldEvent:
 			return false;
+
+		case MPlatformDevice::kFoldEvent:
+			return fSimulatedDevice && fSimulatedDevice->isFoldable;
 
 		case MPlatformDevice::kMultitouchEvent:
 			// Windows lets every window receive touches, also without a touch screen.
@@ -161,6 +176,19 @@ namespace Rtt
 		{
 			LocationEvent event(37.448485, -122.158911, 0.0, 50.0, -1.0, -1.0, (double)time(NULL));
 			app->GetRuntime()->DispatchEvent(event);
+		}
+
+		if (type == MPlatformDevice::kFoldEvent && fSimulatedDevice && app->GetRuntime())
+		{
+			if (fSimulatedDevice->isFoldable)
+			{
+				Runtime& runtime = *app->GetRuntime();
+				runtime.GetScheduler().Append(Rtt_NEW(runtime.Allocator(), LinuxFoldEventTask(*app->GetContext())));
+			}
+			else
+			{
+				Rtt_Log("WARNING: Simulator skin is not foldable, so no 'fold' events will be sent. Choose a foldable skin such as Pixel 10 Pro Fold or iPhone Duo.\n");
+			}
 		}
 #endif
 	}

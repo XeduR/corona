@@ -56,7 +56,7 @@ namespace Rtt
 
 	static Uint32 sLastContextId = 0;
 
-	SolarAppContext::SolarAppContext(SDL_Window* window, const PlatformSimulator::Config* simulatedDevice)
+	SolarAppContext::SolarAppContext(SDL_Window* window, const DeviceConfig* simulatedDevice)
 		: fId(++sLastContextId)
 		, fRuntime(NULL)
 		, fRuntimeDelegate(new LinuxRuntimeDelegate())
@@ -66,6 +66,7 @@ namespace Rtt
 		, fLinuxSimulatorServices(NULL)
 		, fProjectSettings(new ProjectSettings())
 		, fSimulatedDevice(simulatedDevice)
+		, fContentOrientation(DeviceOrientation::kUpright)
 		, fView()
 		, fWindow(window)
 		, fAppWindow(NULL)
@@ -177,6 +178,7 @@ namespace Rtt
 
 		fPlatform->setWindow(this);
 		SetOrientation(fRuntimeDelegate->fOrientation);
+		fContentOrientation = fRuntimeDelegate->fOrientation;
 
 		if (fPlatform->GetDevice().HasEventSource(MPlatformDevice::kInputDeviceStatusEvent))
 		{
@@ -460,6 +462,11 @@ namespace Rtt
 		const bool isSupported = fProjectSettings->IsSupported(orientation);
 		const float previousScale = GetZoomScale();
 
+		if (isSupported)
+		{
+			fContentOrientation = orientation;
+		}
+
 		SetOrientation(orientation);
 		SetView(view);
 		fRuntime->GetDisplay().WindowDidRotate(orientation, isSupported);
@@ -473,6 +480,45 @@ namespace Rtt
 		{
 			fRuntime->DispatchEvent(ResizeEvent());
 		}
+	}
+
+	void SolarAppContext::ChangeScreen(const DeviceConfig& device, const DeviceView& view)
+	{
+		const float previousScale = GetZoomScale();
+
+		fSimulatedDevice = &device;
+		static_cast<LinuxDevice&>(fPlatform->GetDevice()).SetSimulatedDevice(fSimulatedDevice);
+		SetView(view);
+		fRuntime->GetDisplay().DeviceSizeChanged();
+		fRuntime->GetDisplay().Invalidate();
+		app->ScaleNativeObjects(GetZoomScale() / previousScale);
+
+		// It goes first, so that a listener to "resize" can already lay out for the hinge.
+		DispatchFoldEvent();
+		fRuntime->DispatchEvent(ResizeEvent());
+	}
+
+	void SolarAppContext::DispatchFoldEvent()
+	{
+#ifdef Rtt_AUTHORING_SIMULATOR
+		if (!fSimulatedDevice || !fSimulatedDevice->isFoldable || !fPlatform->GetDevice().DoesNotify(MPlatformDevice::kFoldEvent))
+		{
+			return;
+		}
+
+		MPlatform::ReservedRegion hinge;
+		bool isVertical = false;
+
+		if (!fSimulatedDevice->GetHinge(fContentOrientation, hinge, isVertical))
+		{
+			fRuntime->DispatchEvent(FoldEvent(FoldEvent::kClosed, FoldEvent::kUnknownOrientation, Rtt_REAL_0));
+			return;
+		}
+
+		FoldEvent event(FoldEvent::kOpen, isVertical ? FoldEvent::kVertical : FoldEvent::kHorizontal, Rtt_FloatToReal(M_PI));
+		event.SetBounds(hinge.x, hinge.y, hinge.width, hinge.height);
+		fRuntime->DispatchEvent(event);
+#endif
 	}
 
 	float SolarAppContext::GetZoomScale() const

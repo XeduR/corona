@@ -76,10 +76,26 @@ namespace Rtt
 		SDL_Rect screen;
 	};
 
+	/// A skin with the screen that the device shows. The sizes of the screen are those in portrait, also when its picture is wider than tall.
+	struct DeviceConfig : public PlatformSimulator::Config
+	{
+		DeviceConfig(Rtt_Allocator& allocator);
+
+		/// Loads a skin, a foldable one with its unfolded screen on request. Returns false when the skin has no screen.
+		bool Load(const std::string& path, bool isUnfoldedWanted);
+
+		/// Finds the hinge of an unfolded device in the pixels of its screen. Returns false when there is none.
+		bool GetHinge(DeviceOrientation::Type orientation, MPlatform::ReservedRegion& hinge, bool& isVertical) const;
+
+		/// The orientation that the pictures of the skin are drawn for
+		DeviceOrientation::Type naturalOrientation;
+		bool isUnfolded;
+	};
+
 	struct SolarAppContext : public ref_counted
 	{
 		/// The simulated device is NULL in a built app and for the welcome screen.
-		SolarAppContext(SDL_Window* window, const PlatformSimulator::Config* simulatedDevice = NULL);
+		SolarAppContext(SDL_Window* window, const DeviceConfig* simulatedDevice = NULL);
 		virtual ~SolarAppContext();
 
 		/// A number that no other context of this process has, also after this one is deleted
@@ -124,13 +140,22 @@ namespace Rtt
 
 		void SetSize(int w, int h);
 
-		const PlatformSimulator::Config* GetSimulatedDevice() const { return fSimulatedDevice; }
+		const DeviceConfig* GetSimulatedDevice() const { return fSimulatedDevice; }
 
 		/// Shows the simulated device in another size. The project does not notice.
 		void SetView(const DeviceView& view);
 
 		/// Turns the simulated device, which is then in this place of the window, and tells the project.
 		void Rotate(DeviceOrientation::Type orientation, const DeviceView& view);
+
+		/// Changes to the other screen of a foldable device, which is then in this place of the window, and tells the project.
+		void ChangeScreen(const DeviceConfig& device, const DeviceView& view);
+
+		/// Tells a project that listens to it whether the simulated device is folded.
+		void DispatchFoldEvent();
+
+		/// The last orientation of the device that the project supports. Its content does not turn to any other.
+		DeviceOrientation::Type GetContentOrientation() const { return fContentOrientation; }
 
 		/// The part of the window, below the menu, that the project is shown in
 		SDL_Rect GetScreenArea() const;
@@ -172,7 +197,8 @@ namespace Rtt
 		LinuxSimulatorServices* fLinuxSimulatorServices;
 		std::string fSaveFolder;
 		ProjectSettings* fProjectSettings;
-		const PlatformSimulator::Config* fSimulatedDevice;
+		const DeviceConfig* fSimulatedDevice;
+		DeviceOrientation::Type fContentOrientation;
 
 		/// Unused in a built app
 		DeviceView fView;

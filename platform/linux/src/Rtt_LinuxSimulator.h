@@ -27,7 +27,7 @@ namespace Rtt
 		virtual ~SolarSimulator();
 
 		/// Opens a project by its folder or its main.lua. When that fails, the user sees why and the open project stays.
-		void OnOpen(const std::string& path);
+		void OnOpen(const std::string& path, bool isRelaunch = false);
 
 		/// Closes the project and shows the welcome screen.
 		void OnClose();
@@ -44,6 +44,9 @@ namespace Rtt
 		void SetCursorRegion(const std::string& cursorName, const SDL_Rect& region) override;
 
 		void OnRotate(bool isClockwise);
+
+		/// Folds or unfolds the device while the project goes on.
+		void OnFold();
 		bool LoadApp(const std::string& path) override;
 		void SolarEvent(const SDL_Event& e) override;
 		bool IsRunningOnSimulator() override { return true; }
@@ -56,6 +59,8 @@ namespace Rtt
 		bool IsProjectRunning() const { return fIsProjectOpen && !IsSuspended(); }
 		bool CanRelaunch() const;
 		bool CanNavigateBack() const;
+		bool CanFold() const { return fIsProjectOpen && fDevice.GetConfig().isFoldable; }
+		bool IsUnfolded() const { return fDevice.GetConfig().isUnfolded; }
 		bool CanZoomIn() const { return fDevice.CanZoomIn(); }
 		bool CanZoomOut() const { return fDevice.CanZoomOut(); }
 		DeviceView StartSimulatedDevice(const ProjectSettings& settings, DeviceOrientation::Type& orientation) override;
@@ -128,6 +133,9 @@ namespace Rtt
 
 		/// Shows the window where it was when the Simulator ended, and moves it back onto the screen.
 		void PlaceWindow();
+
+		/// The room for the device on the screen, without the title bar and the menu
+		SDL_Point GetAvailableSize() const;
 
 		/// Returns the place of the simulated device in the window, after making its screen ready to be drawn there.
 		DeviceView PrepareView();

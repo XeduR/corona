@@ -74,7 +74,8 @@ enum sdl
 	OnShowWelcomeScreen,
 	OnCustomDevice,
 	OnOpenLiveServer,
-	OnStartDemoMode
+	OnStartDemoMode,
+	OnFold
 };
 
 namespace Rtt
@@ -106,7 +107,7 @@ namespace Rtt
 		virtual bool IsProjectOpen() const { return true; }
 
 		/// The device the Simulator shows, or NULL in a built app and on the welcome screen
-		const PlatformSimulator::Config* GetSimulatedDevice() const { return fContext ? fContext->GetSimulatedDevice() : NULL; }
+		const DeviceConfig* GetSimulatedDevice() const { return fContext ? fContext->GetSimulatedDevice() : NULL; }
 
 		/// Chooses the orientation of the simulated device for a project that starts. Returns its place in the window.
 		virtual DeviceView StartSimulatedDevice(const ProjectSettings& settings, DeviceOrientation::Type& orientation) { return DeviceView(); }

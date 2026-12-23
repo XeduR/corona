@@ -658,7 +658,7 @@ namespace Rtt
 	{
 		if (Rtt_StringCompareNoCase(actionName, "exitApplication") == 0)
 		{
-			const PlatformSimulator::Config* device = app->GetSimulatedDevice();
+			const DeviceConfig* device = app->GetSimulatedDevice();
 
 			if (!device)
 			{
@@ -710,7 +710,7 @@ namespace Rtt
 
 		// Fetch the requested preference value.
 		string result;
-		const PlatformSimulator::Config* device = app->GetSimulatedDevice();
+		const DeviceConfig* device = app->GetSimulatedDevice();
 
 		switch (category)
 		{
@@ -743,6 +743,12 @@ namespace Rtt
 			break;
 		case kScreenDressingFile:
 			result = device ? ToString(device->screenDressingFile) : "";
+			break;
+		case kStatusBarHeight:
+			result = device && device->statusBarHeight > 0 ? to_string(device->statusBarHeight) : "";
+			break;
+		case kScreenNaturalOrientation:
+			result = device && device->naturalOrientation != DeviceOrientation::kUpright ? DeviceOrientation::StringForType(device->naturalOrientation) : "";
 			break;
 		case kSubscription:
 			break;
@@ -841,7 +847,7 @@ namespace Rtt
 
 	Rtt_Real LinuxPlatform::GetStandardFontSize() const
 	{
-		const PlatformSimulator::Config* device = app->GetSimulatedDevice();
+		const DeviceConfig* device = app->GetSimulatedDevice();
 
 		if (!device)
 		{
@@ -997,7 +1003,7 @@ namespace Rtt
 		// mouse cursor
 		else if (Rtt_StringCompare(key, "mouseCursorVisible") == 0)
 		{
-			const PlatformSimulator::Config* device = app->GetSimulatedDevice();
+			const DeviceConfig* device = app->GetSimulatedDevice();
 
 			if (device)
 			{
@@ -1065,7 +1071,7 @@ namespace Rtt
 		}
 		else if (Rtt_StringCompare(key, "mouseCursorVisible") == 0)
 		{
-			const PlatformSimulator::Config* device = app->GetSimulatedDevice();
+			const DeviceConfig* device = app->GetSimulatedDevice();
 
 			if (!device || device->supportsMouse)
 			{
@@ -1139,6 +1145,10 @@ namespace Rtt
 			transform(languageTag.begin(), languageTag.end(), languageTag.begin(), ::tolower);
 			lua_pushstring(L, languageTag.c_str());
 		}
+		else if (Rtt_StringCompare(key, "foldState") == 0 && app->GetSimulatedDevice() && app->GetSimulatedDevice()->isFoldable)
+		{
+			lua_pushstring(L, FoldEvent::StringForState(app->GetSimulatedDevice()->isUnfolded ? FoldEvent::kOpen : FoldEvent::kClosed));
+		}
 		else
 		{
 			// Push nil if given a key that is unknown on this platform.
@@ -1208,7 +1218,7 @@ namespace Rtt
 	{
 		top = left = bottom = right = 0;
 
-		const PlatformSimulator::Config* device = app->GetSimulatedDevice();
+		const DeviceConfig* device = app->GetSimulatedDevice();
 
 		if (!device)
 		{
@@ -1259,12 +1269,23 @@ namespace Rtt
 	int LinuxPlatform::GetReservedRegionsPixels(ReservedRegion* outRegions, int maxCount) const
 	{
 	#ifdef Rtt_AUTHORING_SIMULATOR
-		const PlatformSimulator::Config* device = app->GetSimulatedDevice();
+		const DeviceConfig* device = app->GetSimulatedDevice();
 
 		if (device && outRegions && maxCount > 0)
 		{
-			return PlatformSimulator::ReservedRegionsForOrientation(device->reservedRegions, fDevice.GetOrientation(),
+			// The regions of a foldable device stay with the content in an orientation that the project does not support.
+			const DeviceOrientation::Type orientation = device->isFoldable ? app->GetContext()->GetContentOrientation() : fDevice.GetOrientation();
+			int count = PlatformSimulator::ReservedRegionsForOrientation(device->reservedRegions, orientation,
 				Rtt_FloatToReal(device->screenWidth), Rtt_FloatToReal(device->screenHeight), outRegions, maxCount);
+
+			bool isVertical = false;
+
+			if (count < maxCount && device->GetHinge(orientation, outRegions[count], isVertical))
+			{
+				count++;
+			}
+
+			return count;
 		}
 	#endif
 

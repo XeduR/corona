@@ -148,6 +148,7 @@ namespace Rtt
 		bool fIsFontSizeScaled;
 		LinuxTextEditor::Alignment fAlignment;
 
+		bool fHasBackground;
 		bool fHasTextColor;
 		ImU32 fTextColor;
 
